@@ -84,10 +84,8 @@ jobs:
           find dist/AudioInventory.app -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -print0 |
           while IFS= read -r -d '' f; do
             archs=$(lipo -archs "$f" 2>/dev/null) || continue
-            case " $archs " in
-              *" x86_64 "*" arm64 "*|*" arm64 "*" x86_64 "*) ;;
-              *) echo "::error::not universal: $f ($archs)"; exit 1 ;;
-            esac
+            case " $archs " in *" x86_64 "*) ;; *) echo "::error::no Intel code: $f ($archs)"; exit 1 ;; esac
+            case " $archs " in *" arm64 "*) ;; *) echo "::error::no Apple silicon code: $f ($archs)"; exit 1 ;; esac
           done
           lipo -archs dist/AudioInventory.app/Contents/MacOS/AudioInventory
       - uses: actions/upload-artifact@v4

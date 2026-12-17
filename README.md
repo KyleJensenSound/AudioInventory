@@ -7,7 +7,29 @@ act as a web server, so other computers, tablets and phones on the same network 
 The app is written in Python using only the standard library: Tkinter for the window, SQLite for the
 database, and its own Code 128 and PDF code. Nothing else needs to be installed.
 
-## Running it
+## Download and install
+
+**Get the installers from the [Releases page](https://github.com/KyleJensenSound/AudioInventory/releases/latest).**
+Under *Assets*, download the one for your computer:
+
+| Computer | Download |
+|---|---|
+| Windows PC with an Intel or AMD processor (most PCs) | `AudioInventory-Setup-<version>-x64.exe` |
+| Windows PC with an ARM processor (Snapdragon, Surface Pro X, ARM Copilot+ laptops) | `AudioInventory-Setup-<version>-arm64.exe` |
+| Mac with Apple silicon (M1 or later) or an Intel processor, macOS 11 or later | `AudioInventory-<version>.dmg` |
+
+Not sure which Windows you have? Open *Settings > System > About* and look at *System type*:
+"x64-based" or "ARM-based".
+
+* **Windows:** run the downloaded installer and follow the steps. If Windows SmartScreen says it
+  protected your PC, click **More info > Run anyway** (the installer isn't code-signed).
+* **Mac:** open the .dmg and drag **Audio Inventory** onto **Applications**. The first time, right-click
+  the app in Applications and choose **Open**, then **Open** again (it isn't signed by Apple).
+
+Installing a newer version over an older one keeps your inventory database and settings.
+Python is not needed when you use the installers.
+
+## Running it from the source code
 
 **Windows:** install Python 3 from https://www.python.org/downloads/ and tick *"Add python.exe to
 PATH"* during setup. Then double-click **`Start (Windows).bat`**.
@@ -30,13 +52,15 @@ the build scripts use it automatically. To redraw it, change and run `tools/make
 `pip install pillow`).
 
 Each build has to be made on its own operating system. If you push this folder to GitHub, the
-included workflow (`.github/workflows/build.yml`) builds both installers for you from the Actions tab.
+included workflow (`.github/workflows/build.yml`) builds all the installers and publishes them as a
+release (see *Publishing a release* below).
 
 ### Installers (.exe for Windows, .dmg for Mac)
 
 **Windows:** double-click `build_windows_installer.bat`. It builds the app, installs Inno Setup
 (free, through `winget`) the first time if it isn't there, and creates
-`dist\AudioInventory-Setup-1.1.0.exe`. That one file is all you hand to another PC. The installer:
+`dist\AudioInventory-Setup-1.1.0-x64.exe` (or `-arm64.exe` when built with ARM64 Python on an ARM
+PC). That one file is all you hand to another PC. The installer:
 
 * installs for all users in `Program Files\Audio Inventory` (or, if you choose, just for you
   without admin rights);
@@ -50,6 +74,24 @@ Installing a newer version over an older one upgrades it in place.
 **Mac:** in Terminal, run `./build_mac_dmg.sh`. It builds the app and creates
 `dist/AudioInventory-1.1.0.dmg`. Open the .dmg and drag **Audio Inventory** onto **Applications**.
 If you build with the Python from python.org, the app runs on both Intel and Apple-silicon Macs.
+
+### Publishing a release
+
+The GitHub Actions workflow builds three installers and attaches them to a release on the
+[Releases page](https://github.com/KyleJensenSound/AudioInventory/releases):
+
+* Windows x64 and Windows ARM64, each built natively on its own kind of Windows;
+* one Mac .dmg whose app runs natively on both Apple silicon and Intel Macs (universal), built with
+  python.org's Python.
+
+To publish a new version:
+
+1. Change `__version__` in `inventory/__init__.py` (for example to `1.2.0`) and push the change.
+2. Either push a matching tag (`git tag v1.2.0` then `git push origin v1.2.0`), or on GitHub open
+   **Actions > Build installers > Run workflow**.
+
+The release is named after the version (`v1.2.0`). Running the workflow again for the same version
+replaces that release's installers. The tag must match `__version__`, or the release step stops.
 
 **Security warnings:** the installers aren't signed with a paid certificate, so the first launch
 on another computer shows a warning:

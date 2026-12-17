@@ -1,39 +1,144 @@
-# Optional: if this folder is pushed to GitHub, this builds the Windows installer (.exe)
-# and the Mac disk image (.dmg) automatically (Actions tab > latest run > Artifacts).
+# Builds the installers and publishes them as a GitHub release:
+#   * Windows x64  (Intel/AMD PCs)          AudioInventory-Setup-<version>-x64.exe
+#   * Windows ARM64 (Snapdragon/ARM PCs)    AudioInventory-Setup-<version>-arm64.exe
+#   * macOS universal (Apple silicon + Intel) AudioInventory-<version>.dmg
+#
+# Runs when a version tag such as v1.2.0 is pushed, or by hand from the Actions tab
+# (Build installers > Run workflow), which releases the version in inventory/__init__.py.
 name: Build installers
 on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+
+permissions:
+  contents: read
+
 jobs:
   windows:
-    runs-on: windows-latest
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m unittest discover tests
-      - name: Install Inno Setup if missing
+          architecture: ${{ matrix.arch }}
+      - name: Check Python architecture
         shell: pwsh
-        run: if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+        run: |
+          $p = python -c "import sysconfig; print(sysconfig.get_platform())"
+          Write-Host "Python platform: $p"
+          $want = if ("${{ matrix.arch }}" -eq "arm64") { "win-arm64" } else { "win-amd64" }
+          if ($p -ne $want) { throw "Expected $want Python, got $p" }
+      - run: python -m unittest discover tests
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $found = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue
+          if (-not $found) {
+            if (Get-Command choco -ErrorAction SilentlyContinue) { choco install innosetup -y --no-progress }
+            else {
+              Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile "$env:RUNNER_TEMP\innosetup.exe"
+              Start-Process "$env:RUNNER_TEMP\innosetup.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS" -Wait
+            }
+          }
       - name: Build installer
         shell: cmd
+        env:
+          PY: python
         run: build_windows_installer.bat --no-pause
       - uses: actions/upload-artifact@v4
         with:
-          name: AudioInventory-Windows-installer
+          name: installer-windows-${{ matrix.arch }}
           path: dist/AudioInventory-Setup-*.exe
+          if-no-files-found: error
+
   mac:
+    name: macOS universal (Apple silicon + Intel)
     runs-on: macos-latest
+    env:
+      # python.org's Python is "universal2", so the app it builds runs natively on both kinds of Mac
+      PY_VERSION: "3.12.10"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - name: Install universal2 Python from python.org
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/python.pkg" "https://www.python.org/ftp/python/$PY_VERSION/python-$PY_VERSION-macos11.pkg"
+          sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
+          FW="/Library/Frameworks/Python.framework/Versions/${PY_VERSION%.*}/bin"
+          echo "$FW" >> "$GITHUB_PATH"
+          "$FW/python3" -c "import sysconfig, tkinter; p = sysconfig.get_platform(); print(p); assert 'universal2' in p"
       - run: python3 -m unittest discover tests
       - run: bash build_mac_dmg.sh
+      - name: Check the app runs on both Apple silicon and Intel
+        run: |
+          find dist/AudioInventory.app -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -print0 |
+          while IFS= read -r -d '' f; do
+            archs=$(lipo -archs "$f" 2>/dev/null) || continue
+            case " $archs " in
+              *" x86_64 "*" arm64 "*|*" arm64 "*" x86_64 "*) ;;
+              *) echo "::error::not universal: $f ($archs)"; exit 1 ;;
+            esac
+          done
+          lipo -archs dist/AudioInventory.app/Contents/MacOS/AudioInventory
       - uses: actions/upload-artifact@v4
         with:
-          name: AudioInventory-Mac-dmg
+          name: installer-mac
           path: dist/AudioInventory-*.dmg
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('inventory/__init__.py').read()).group(1))")
+          TAG="v$VERSION"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$TAG" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match __version__ $VERSION in inventory/__init__.py"
+            exit 1
+          fi
+          ls -l installers
+          cat > notes.md <<EOF
+          ## Downloads
+
+          | Computer | File |
+          |---|---|
+          | **Windows** PC with an Intel or AMD processor (most PCs) | \`AudioInventory-Setup-$VERSION-x64.exe\` |
+          | **Windows** PC with an ARM processor (Snapdragon, Surface Pro X, Copilot+ ARM laptops) | \`AudioInventory-Setup-$VERSION-arm64.exe\` |
+          | **Mac**, Apple silicon (M1 or later) or Intel, macOS 11 or later | \`AudioInventory-$VERSION.dmg\` |
+
+          Not sure which Windows you have? *Settings > System > About > System type* says "x64-based" or "ARM-based".
+
+          The installers aren't signed, so the first time you run them:
+          * **Windows:** if SmartScreen appears, click **More info > Run anyway**.
+          * **Mac:** open the .dmg, drag **Audio Inventory** onto **Applications**, then right-click the app > **Open** > **Open**.
+
+          Your inventory database is kept when you install a newer version.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" installers/* --clobber
+          else
+            gh release create "$TAG" installers/* --title "Audio Inventory $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+          fi

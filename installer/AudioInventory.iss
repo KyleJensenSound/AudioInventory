@@ -7,6 +7,9 @@
 #ifndef AppBuild
   #define AppBuild "dev"
 #endif
+#ifndef AppArch
+  #define AppArch "x64"
+#endif
 #define AppName "Audio Inventory"
 #define AppExe "AudioInventory.exe"
 #define Publisher "Kyle Jensen Sound Design"
@@ -28,15 +31,21 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=AudioInventory-Setup-{#AppVersion}
+OutputBaseFilename=AudioInventory-Setup-{#AppVersion}-{#AppArch}
 SetupIconFile=..\icons\AudioInventory.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
+; x64 builds also run on ARM Windows 11 (emulated); arm64 builds run natively on ARM only
+#if AppArch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 MinVersion=10.0
 CloseApplications=yes
 

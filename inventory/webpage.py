@@ -240,7 +240,7 @@ a.button{display:inline-block;text-decoration:none;border:1px solid var(--accent
   </section>
 </main>
 <div id="status"></div>
-<footer id="footer">Copyright (c) 2026 Kyle Jensen Sound Design, All Rights Reserved</footer>
+<footer id="footer">Copyright (c) 2026 Kyle Jensen Sound Design · MIT License</footer>
 <div id="login"><form id="login-form">
   <h2 style="margin:0">Audio Inventory</h2><label>Password</label><input type="password" id="login-pw" autocomplete="current-password">
   <button class="primary">Sign in</button><div class="msg err" id="login-msg"></div></form></div>

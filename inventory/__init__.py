@@ -6,6 +6,6 @@ try:                       # build number: stamped by stamp_build.py each time t
 except ImportError:
     __build__ = "dev"
 
-COPYRIGHT = "Copyright (c) 2026 Kyle Jensen Sound Design, All Rights Reserved"
+COPYRIGHT = "Copyright (c) 2026 Kyle Jensen Sound Design · MIT License"
 VERSION_TEXT = f"Version {__version__} (build {__build__})"
 FOOTER = f"{COPYRIGHT}  ·  {VERSION_TEXT}"

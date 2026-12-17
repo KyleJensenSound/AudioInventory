@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+# written by stamp_build.py at build time
+inventory/_build.py
+installer/version_info.txt

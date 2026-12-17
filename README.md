@@ -253,3 +253,7 @@ database…** regularly.
 ```bash
 python -m unittest discover tests
 ```
+
+## License
+
+Copyright (c) 2026 Kyle Jensen Sound Design. All Rights Reserved. See [LICENSE](LICENSE).

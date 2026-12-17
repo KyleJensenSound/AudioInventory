@@ -298,4 +298,6 @@ python -m unittest discover tests
 
 ## License
 
-Copyright (c) 2026 Kyle Jensen Sound Design. All Rights Reserved. See [LICENSE](LICENSE).
+Audio Inventory is open source under the [MIT License](LICENSE): you may use, copy, change and
+share it freely, as long as the copyright and license notice stay with it.
+Copyright (c) 2026 Kyle Jensen Sound Design.

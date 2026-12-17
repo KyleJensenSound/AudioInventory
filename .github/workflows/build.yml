@@ -51,11 +51,25 @@ jobs:
               Start-Process "$env:RUNNER_TEMP\innosetup.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS" -Wait
             }
           }
+      - name: Build the app
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pyinstaller
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # gives this build its build number and writes installer\version_info.txt
+          python stamp_build.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons\AudioInventory.ico --version-file installer\version_info.txt --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall AudioInventory.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build installer
-        shell: cmd
-        env:
-          PY: python
-        run: build_windows_installer.bat --no-pause
+        shell: pwsh
+        run: |
+          $ver = python -c "import inventory; print(inventory.__version__)"
+          $build = python -c "import inventory; print(inventory.__build__)"
+          $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          if (-not $iscc) { throw "Inno Setup (ISCC.exe) not found" }
+          & $iscc /Qp "/DAppVersion=$ver" "/DAppBuild=$build" "/DAppArch=${{ matrix.arch }}" installer\AudioInventory.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: installer-windows-${{ matrix.arch }}
@@ -78,7 +92,26 @@ jobs:
           echo "$FW" >> "$GITHUB_PATH"
           "$FW/python3" -c "import sysconfig, tkinter; p = sysconfig.get_platform(); print(p); assert 'universal2' in p"
       - run: python3 -m unittest discover tests
-      - run: bash build_mac_dmg.sh
+      - name: Build the app
+        run: |
+          python3 -m pip install --upgrade pyinstaller
+          python3 stamp_build.py
+          python3 -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons/AudioInventory.icns --osx-bundle-identifier com.kylejensensounddesign.audioinventory --target-arch universal2 --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall AudioInventory.py
+      - name: Set the app's name, version and copyright, and sign it
+        run: |
+          VERSION=$(python3 -c "import inventory; print(inventory.__version__)")
+          BUILD=$(python3 -c "import inventory; print(inventory.__build__)")
+          APP="dist/AudioInventory.app"
+          PLIST="$APP/Contents/Info.plist"
+          plutil -replace CFBundleName -string "Audio Inventory" "$PLIST"
+          plutil -replace CFBundleDisplayName -string "Audio Inventory" "$PLIST"
+          plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"
+          plutil -replace CFBundleVersion -string "$BUILD" "$PLIST"
+          plutil -replace NSHumanReadableCopyright -string "Copyright (c) 2026 Kyle Jensen Sound Design · MIT License" "$PLIST"
+          plutil -replace LSApplicationCategoryType -string "public.app-category.business" "$PLIST"
+          plutil -replace LSMinimumSystemVersion -string "11.0" "$PLIST"
+          # changing Info.plist invalidates PyInstaller's signature, so sign again (ad hoc, no Apple ID)
+          codesign --force --deep --sign - "$APP"
       - name: Check the app runs on both Apple silicon and Intel
         run: |
           find dist/AudioInventory.app -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -print0 |
@@ -88,6 +121,15 @@ jobs:
             case " $archs " in *" arm64 "*) ;; *) echo "::error::no Apple silicon code: $f ($archs)"; exit 1 ;; esac
           done
           lipo -archs dist/AudioInventory.app/Contents/MacOS/AudioInventory
+      - name: Make the disk image
+        run: |
+          VERSION=$(python3 -c "import inventory; print(inventory.__version__)")
+          STAGE="dist/dmg-contents"
+          mkdir -p "$STAGE"
+          ditto dist/AudioInventory.app "$STAGE/Audio Inventory.app"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "Audio Inventory $VERSION" -srcfolder "$STAGE" -fs HFS+ \
+            -format UDZO -imagekey zlib-level=9 -ov "dist/AudioInventory-$VERSION.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: installer-mac

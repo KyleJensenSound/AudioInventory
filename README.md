@@ -29,38 +29,7 @@ Not sure which Windows you have? Open *Settings > System > About* and look at *S
 Installing a newer version over an older one keeps your inventory database and settings.
 Python is not needed when you use the installers.
 
-## Running it from the source code
-
-**Windows:** install Python 3 from https://www.python.org/downloads/ and tick *"Add python.exe to
-PATH"* during setup. Then double-click **`Start (Windows).bat`**.
-
-**macOS:** install Python 3 from https://www.python.org/downloads/macos/. That installer includes
-Tkinter. If you use Homebrew Python instead, also run `brew install python-tk`. Then double-click
-**`Start (Mac).command`**. The first time, macOS may ask you to right-click it and choose **Open**.
-
-### Making a standalone app (no Python needed on other computers)
-
-* Windows: run `build_windows.bat`. It creates `dist\AudioInventory\AudioInventory.exe`.
-* Mac: run `./build_mac.sh`. It creates `dist/AudioInventory.app`.
-
-The footer shows the version and build number, for example *Version 1.1.0 (build 20261216.2119)*.
-Each build gets a new build number automatically: the date and time it was built, written by
-`stamp_build.py`. To release a new version, change `__version__` at the top of `inventory/__init__.py`.
-
-The app icon is in `icons/` (`AudioInventory.ico` for Windows, `AudioInventory.icns` for the Mac);
-the build scripts use it automatically. To redraw it, change and run `tools/make_icon.py` (needs
-`pip install pillow`).
-
-Each build has to be made on its own operating system. If you push this folder to GitHub, the
-included workflow (`.github/workflows/build.yml`) builds all the installers and publishes them as a
-release (see *Publishing a release* below).
-
-### Installers (.exe for Windows, .dmg for Mac)
-
-**Windows:** double-click `build_windows_installer.bat`. It builds the app, installs Inno Setup
-(free, through `winget`) the first time if it isn't there, and creates
-`dist\AudioInventory-Setup-1.1.0-x64.exe` (or `-arm64.exe` when built with ARM64 Python on an ARM
-PC). That one file is all you hand to another PC. The installer:
+## What the Windows installer does
 
 * installs for all users in `Program Files\Audio Inventory` (or, if you choose, just for you
   without admin rights);
@@ -69,13 +38,18 @@ PC). That one file is all you hand to another PC. The installer:
 * appears in *Settings > Apps* for uninstalling. Uninstalling removes the program and its firewall
   rule but **keeps your database and settings** (in `%APPDATA%\AudioInventory`).
 
-Installing a newer version over an older one upgrades it in place.
+## Running it from the source code (developers)
 
-**Mac:** in Terminal, run `./build_mac_dmg.sh`. It builds the app and creates
-`dist/AudioInventory-1.1.0.dmg`. Open the .dmg and drag **Audio Inventory** onto **Applications**.
-If you build with the Python from python.org, the app runs on both Intel and Apple-silicon Macs.
+Python 3 is needed (from https://www.python.org/downloads/; on Windows tick *"Add python.exe to
+PATH"*). In the project folder run `py AudioInventory.py` on Windows or `python3 AudioInventory.py`
+on a Mac. Homebrew's Python on a Mac also needs `brew install python-tk`.
 
-### Publishing a release
+The footer shows the version and build number, for example *Version 1.1.0 (build 20261216.2119)*.
+Each installer build gets a new build number automatically: the date and time it was built, written
+by `stamp_build.py`. The app icon is in `icons/`; to redraw it, change and run
+`tools/make_icon.py` (needs `pip install pillow`).
+
+## Building the installers and publishing a release
 
 The GitHub Actions workflow builds three installers and attaches them to a release on the
 [Releases page](https://github.com/KyleJensenSound/AudioInventory/releases):

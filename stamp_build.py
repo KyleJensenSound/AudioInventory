@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Give this build its own build number (the date and time it was built).
 
-The build scripts run this before PyInstaller. It rewrites inventory/_build.py and writes
+The build workflow runs this before PyInstaller. It rewrites inventory/_build.py and writes
 installer/version_info.txt, the version details Windows shows under the .exe's Properties.
 Run it by hand too if you want a new number when running from the source files."""
 import os

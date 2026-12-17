@@ -1,5 +1,5 @@
 ; Inno Setup script for the Windows installer (https://jrsoftware.org/isinfo.php).
-; Don't run this directly: build_windows_installer.bat builds the app first and passes the version.
+; Don't run this directly: the GitHub Actions workflow (.github/workflows/build.yml) builds the app first and passes the version.
 
 #ifndef AppVersion
   #define AppVersion "1.1.0"

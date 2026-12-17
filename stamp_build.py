@@ -27,7 +27,7 @@ with open(os.path.join(ROOT, "installer", "version_info.txt"), "w", encoding="ut
       StringStruct('FileDescription', 'Audio Inventory'),
       StringStruct('FileVersion', '{version} (build {stamp})'),
       StringStruct('InternalName', 'AudioInventory'),
-      StringStruct('LegalCopyright', 'Copyright (c) 2026 Kyle Jensen Sound Design, All Rights Reserved'),
+      StringStruct('LegalCopyright', 'Copyright (c) 2026 Kyle Jensen Sound Design, MIT License'),
       StringStruct('OriginalFilename', 'AudioInventory.exe'),
       StringStruct('ProductName', 'Audio Inventory'),
       StringStruct('ProductVersion', '{version}')])]),

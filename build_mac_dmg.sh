@@ -16,7 +16,7 @@ plutil -replace CFBundleName -string "Audio Inventory" "$PLIST"
 plutil -replace CFBundleDisplayName -string "Audio Inventory" "$PLIST"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"
 plutil -replace CFBundleVersion -string "$BUILD" "$PLIST"
-plutil -replace NSHumanReadableCopyright -string "Copyright (c) 2026 Kyle Jensen Sound Design, All Rights Reserved" "$PLIST"
+plutil -replace NSHumanReadableCopyright -string "Copyright (c) 2026 Kyle Jensen Sound Design · MIT License" "$PLIST"
 plutil -replace LSApplicationCategoryType -string "public.app-category.business" "$PLIST"
 plutil -replace LSMinimumSystemVersion -string "11.0" "$PLIST"
 # changing Info.plist invalidates the signature PyInstaller made, so sign again (ad hoc, no Apple ID needed)

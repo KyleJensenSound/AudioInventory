@@ -30,7 +30,36 @@ the build scripts use it automatically. To redraw it, change and run `tools/make
 `pip install pillow`).
 
 Each build has to be made on its own operating system. If you push this folder to GitHub, the
-included workflow (`.github/workflows/build.yml`) can build both apps for you from the Actions tab.
+included workflow (`.github/workflows/build.yml`) builds both installers for you from the Actions tab.
+
+### Installers (.exe for Windows, .dmg for Mac)
+
+**Windows:** double-click `build_windows_installer.bat`. It builds the app, installs Inno Setup
+(free, through `winget`) the first time if it isn't there, and creates
+`dist\AudioInventory-Setup-1.1.0.exe`. That one file is all you hand to another PC. The installer:
+
+* installs for all users in `Program Files\Audio Inventory` (or, if you choose, just for you
+  without admin rights);
+* adds Start menu and (optionally) desktop shortcuts;
+* optionally adds the Windows Firewall rule so phones and tablets can reach the web server;
+* appears in *Settings > Apps* for uninstalling. Uninstalling removes the program and its firewall
+  rule but **keeps your database and settings** (in `%APPDATA%\AudioInventory`).
+
+Installing a newer version over an older one upgrades it in place.
+
+**Mac:** in Terminal, run `./build_mac_dmg.sh`. It builds the app and creates
+`dist/AudioInventory-1.1.0.dmg`. Open the .dmg and drag **Audio Inventory** onto **Applications**.
+If you build with the Python from python.org, the app runs on both Intel and Apple-silicon Macs.
+
+**Security warnings:** the installers aren't signed with a paid certificate, so the first launch
+on another computer shows a warning:
+
+* Windows SmartScreen: click **More info > Run anyway**.
+* Mac: right-click the app > **Open** > **Open** (or *System Settings > Privacy & Security >
+  Open Anyway*).
+
+To get rid of these, the Windows installer needs a code-signing certificate and the Mac app needs
+an Apple Developer ID (99 USD/year) plus notarization.
 
 ## First steps
 

@@ -137,6 +137,11 @@ jobs:
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" installers/* --clobber
+            # keep any text written above "## Downloads" and replace the download table below it
+            gh release view "$TAG" --json body --jq .body | tr -d '\r' |
+              awk '/^## Downloads/{exit} {l[NR]=$0; if ($0 ~ /[^[:space:]]/) n=NR} END{for(i=1;i<=n;i++) print l[i]}' > intro.md
+            { cat intro.md; [ -s intro.md ] && echo; cat notes.md; } > full-notes.md
+            gh release edit "$TAG" --notes-file full-notes.md
           else
             gh release create "$TAG" installers/* --title "Audio Inventory $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
           fi

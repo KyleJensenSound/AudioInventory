@@ -1,5 +1,5 @@
 """Audio equipment inventory: assets, people, checkouts and P-Touch barcode labels."""
-__version__ = "1.1.0"      # change this for a new release
+__version__ = "1.1.1"      # change this for a new release
 
 try:                       # build number: stamped by stamp_build.py each time the app is built
     from ._build import BUILD as __build__

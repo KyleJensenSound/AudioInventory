@@ -78,7 +78,9 @@ jobs:
 
   mac:
     name: macOS universal (Apple silicon + Intel)
-    runs-on: macos-latest
+    # Built on an Intel Mac because GitHub's Apple-silicon Macs are often unavailable; the app is still
+    # universal (python.org's Python and PyInstaller's --target-arch universal2), checked with lipo below.
+    runs-on: macos-15-intel
     env:
       # python.org's Python is "universal2", so the app it builds runs natively on both kinds of Mac
       PY_VERSION: "3.12.10"

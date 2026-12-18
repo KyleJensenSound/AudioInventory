@@ -18,7 +18,7 @@ PAGE = r"""<!DOCTYPE html>
 <style>
 :root{--bg:#f4f5f7;--panel:#fff;--line:#d9dce1;--text:#1d2129;--muted:#667085;--accent:#2457c5;--accent-soft:#e8effc;
 --out:#1a55b0;--over:#c0262d;--ok:#1d7a33;--sel:#cfdcf7;--drop:#cfe3ff;--radius:6px;
-font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:var(--text)}
+font-family:"Century Gothic",CenturyGothic,"URW Gothic","URW Gothic L","TeX Gyre Adventor","Avant Garde",Futura,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:var(--text)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);height:100vh;display:flex;flex-direction:column;overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}

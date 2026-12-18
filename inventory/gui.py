@@ -9,6 +9,7 @@ import tempfile
 import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, filedialog, messagebox, simpledialog
+from tkinter import font as tkfont
 
 from . import db as dbm
 from . import labels as lab
@@ -23,6 +24,29 @@ IS_WIN = sys.platform.startswith("win")
 MOD = "Command" if IS_MAC else "Control"
 MOD_LABEL = "Cmd" if IS_MAC else "Ctrl"
 PREVIEW_FONT = "Arial" if IS_WIN else "Helvetica"   # metric-compatible with the PDF's Helvetica
+
+# The app's text font: Century Gothic, or the closest one installed (Century Gothic comes with
+# Windows and Microsoft Office; Macs without Office have Futura, a similar geometric typeface)
+UI_FONT_CHOICES = ("Century Gothic", "CenturyGothic", "URW Gothic", "URW Gothic L", "TeX Gyre Adventor",
+                   "Avant Garde", "Futura")
+UI_FONT = "TkDefaultFont"
+UI_NAMED_FONTS = ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", "TkCaptionFont",
+                  "TkSmallCaptionFont", "TkIconFont", "TkTooltipFont")
+
+
+def apply_ui_font(root: tk.Misc) -> str:
+    """Switch every standard Tk font to Century Gothic (or the nearest installed); returns the family."""
+    global UI_FONT
+    installed = {f.lower(): f for f in tkfont.families(root)}
+    family = next((installed[c.lower()] for c in UI_FONT_CHOICES if c.lower() in installed), None)
+    if family:
+        for name in UI_NAMED_FONTS:
+            try:
+                tkfont.nametofont(name, root).configure(family=family)
+            except tk.TclError:
+                pass
+    UI_FONT = family or tkfont.nametofont("TkDefaultFont", root).actual("family")
+    return UI_FONT
 
 
 # --------------------------------------------------------------- app config
@@ -150,7 +174,7 @@ class FolderPane(ttk.Frame):
         self._drag = {}
         noun = "assets" if kind == "asset" else "people"
         self.noun = noun
-        ttk.Label(self, text="Folders", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+        ttk.Label(self, text="Folders", font=(UI_FONT, 10, "bold")).pack(anchor="w")
         frame = ttk.Frame(self)
         frame.pack(fill="both", expand=True, pady=(4, 4))
         self.tree = ttk.Treeview(frame, show="tree", selectmode="browse")
@@ -1563,7 +1587,7 @@ class StationTab(ttk.Frame):
         pe.grid(row=1, column=0, columnspan=2, sticky="ew", pady=4)
         pe.bind("<Return>", lambda e: self.set_person())
         ttk.Button(out, text="Find…", command=self.pick_person).grid(row=1, column=2, padx=(6, 0))
-        self.plabel = ttk.Label(out, text="No person selected", font=("TkDefaultFont", 11, "bold"))
+        self.plabel = ttk.Label(out, text="No person selected", font=(UI_FONT, 11, "bold"))
         self.plabel.grid(row=2, column=0, columnspan=3, sticky="w", pady=(0, 8))
         ttk.Label(out, text="Due date").grid(row=3, column=0, sticky="w")
         self.due = tk.StringVar()
@@ -1823,7 +1847,9 @@ class App(tk.Tk):
             style.theme_use("vista")
         elif not IS_MAC and "clam" in style.theme_names():
             style.theme_use("clam")
-        style.configure("Treeview", rowheight=22)
+        apply_ui_font(self)
+        line = tkfont.nametofont("TkDefaultFont", self).metrics("linespace")
+        style.configure("Treeview", rowheight=max(22, line + 6))
         self.cfg = load_config()
         path = db_path or self.cfg.get("db_path") or os.path.join(app_data_dir(), "inventory.db")
         try:
@@ -1836,7 +1862,7 @@ class App(tk.Tk):
         save_config(self.cfg)
         self._build_menu()
         footer = ttk.Label(self, text=FOOTER, anchor="center", foreground="#666", padding=(8, 2, 8, 4),
-                           font=("TkDefaultFont", 9))
+                           font=(UI_FONT, 9))
         footer.pack(fill="x", side="bottom")
         ttk.Separator(self, orient="horizontal").pack(fill="x", side="bottom")
         sb = ttk.Frame(self)
@@ -2150,7 +2176,7 @@ class WebServerDialog(Dialog):
         ttk.Checkbutton(f, text="Start the web server when Audio Inventory opens", variable=self.auto).grid(
             row=6, column=0, columnspan=3, sticky="w", pady=(4, 4))
         ttk.Separator(f).grid(row=7, column=0, columnspan=3, sticky="ew", pady=8)
-        self.state = ttk.Label(f, text="", font=("TkDefaultFont", 10, "bold"))
+        self.state = ttk.Label(f, text="", font=(UI_FONT, 10, "bold"))
         self.state.grid(row=8, column=0, columnspan=3, sticky="w")
         self.urls = tk.Text(f, height=10, width=60, relief="flat", background=self.cget("background"), wrap="word")
         self.urls.grid(row=9, column=0, columnspan=3, sticky="ew", pady=4)

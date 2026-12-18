@@ -14,6 +14,15 @@ $PY -m PyInstaller --noconfirm --clean --windowed --name AudioInventory \
   --hidden-import inventory.selfcert --hidden-import inventory.winfirewall --hidden-import inventory.updater \
   --hidden-import inventory.autostart AudioInventory.py
 
+# Use the computer's own X11 and font libraries, not copies from the build system: a newer Linux
+# (Arch, Debian 13...) has font settings that an older bundled fontconfig can't read, and then Tk
+# finds no fonts at all. The packages depend on these libraries instead.
+for lib in libX11.so.6 libXau.so.6 libXdmcp.so.6 libXext.so.6 libXft.so.2 libXrender.so.1 libXss.so.1 \
+           libfontconfig.so.1 libfreetype.so.6 libpng16.so.16 libbrotlicommon.so.1 libbrotlidec.so.1 \
+           libbsd.so.0 libmd.so.0; do
+  rm -f "dist/AudioInventory/_internal/$lib"
+done
+
 VERSION=$($PY -c "import inventory; print(inventory.__version__)")
 ARCH=$(dpkg --print-architecture)
 ROOT=$(mktemp -d)
@@ -33,7 +42,7 @@ Section: misc
 Priority: optional
 Architecture: $ARCH
 Installed-Size: $(du -sk "$ROOT" | cut -f1)
-Depends: libc6 (>= 2.35), libx11-6, libxft2, libfontconfig1, libxss1
+Depends: libc6 (>= 2.35), libx11-6, libxext6, libxrender1, libxft2, libxss1, libfontconfig1, libfreetype6
 Recommends: cups-client, fonts-urw-base35
 Maintainer: Kyle Jensen Sound Design <KyleJensenSound@users.noreply.github.com>
 Homepage: https://github.com/KyleJensenSound/AudioInventory

@@ -39,7 +39,10 @@ UI_NAMED_FONTS = ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", 
 def apply_ui_font(root: tk.Misc) -> str:
     """Switch every standard Tk font to Century Gothic (or the nearest installed); returns the family."""
     global UI_FONT
-    installed = {f.lower(): f for f in tkfont.families(root)}
+    try:
+        installed = {f.lower(): f for f in tkfont.families(root)}
+    except tk.TclError:                       # the system's font engine failed: keep Tk's own default
+        return UI_FONT
     family = next((installed[c.lower()] for c in UI_FONT_CHOICES if c.lower() in installed), None)
     if family:
         for name in UI_NAMED_FONTS:
@@ -47,7 +50,10 @@ def apply_ui_font(root: tk.Misc) -> str:
                 tkfont.nametofont(name, root).configure(family=family)
             except tk.TclError:
                 pass
-    UI_FONT = family or tkfont.nametofont("TkDefaultFont", root).actual("family")
+    try:
+        UI_FONT = family or tkfont.nametofont("TkDefaultFont", root).actual("family")
+    except tk.TclError:
+        UI_FONT = family or "TkDefaultFont"
     return UI_FONT
 
 

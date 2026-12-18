@@ -9,7 +9,7 @@ pkgdesc="Audio equipment inventory with barcode labels for P-Touch tape, check-o
 arch=('x86_64')
 url="https://github.com/KyleJensenSound/AudioInventory"
 license=('MIT')
-depends=('glibc' 'libx11' 'libxft' 'fontconfig' 'libxss')
+depends=('glibc' 'libx11' 'libxext' 'libxrender' 'libxft' 'libxss' 'fontconfig' 'freetype2')
 optdepends=('cups: printing labels'
             'gsfonts: URW Gothic, the font used when Century Gothic is not installed')
 options=('!strip' '!debug')   # stripping would break the app's bundled Python

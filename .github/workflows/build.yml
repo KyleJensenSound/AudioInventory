@@ -195,6 +195,34 @@ jobs:
           path: linux-app.tar.gz
           if-no-files-found: error
 
+  linux-test:
+    name: Test .deb on ${{ matrix.image }}
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:24.04"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-linux-deb-amd64
+      - name: Install the .deb and check the app starts
+        run: |
+          apt-get -qq update
+          DEBIAN_FRONTEND=noninteractive apt-get -qq install -y ./audioinventory_*_amd64.deb curl xvfb xauth >/dev/null
+          export HOME=$(mktemp -d)
+          audioinventory --serve --port 8099 --no-https & server=$!; sleep 5
+          curl -fsS -o /dev/null http://127.0.0.1:8099/ && echo "web server answers"
+          kill "$server"
+          set +e; timeout 10 xvfb-run -a audioinventory; code=$?; set -e
+          [ "$code" = 124 ] || { echo "::error::the window app exited early (code $code)"; exit 1; }
+          echo "window app runs"
+
   arch:
     name: Arch Linux x86_64 (.pkg.tar.zst)
     needs: linux
@@ -223,7 +251,8 @@ jobs:
           ls -l dist
       - name: Install the package and check the app starts
         run: |
-          pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth >/dev/null
+          # a font too, as any desktop has (a bare container has none)
+          pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth ttf-dejavu >/dev/null
           pacman -U --noconfirm dist/*.pkg.tar.zst
           pacman -Qi audioinventory | head -12
           export HOME=$(mktemp -d)
@@ -241,7 +270,7 @@ jobs:
 
   release:
     name: Publish release
-    needs: [windows, mac, linux, arch]
+    needs: [windows, mac, linux, linux-test, arch]
     if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-latest
     permissions:

@@ -1,0 +1,57 @@
+#!/bin/bash
+# Builds the Linux app (dist/AudioInventory) and its Debian package (dist/audioinventory_<version>_<arch>.deb).
+# Run from the repository root on Debian or Ubuntu with: python3 python3-venv python3-dev python3-tk binutils
+# (the GitHub workflow uses a Debian 12 container, so the app also runs on newer systems and on Arch).
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+python3 -m venv /tmp/ai-venv
+/tmp/ai-venv/bin/pip install -q --upgrade pip pyinstaller
+PY=/tmp/ai-venv/bin/python
+$PY stamp_build.py
+$PY -m PyInstaller --noconfirm --clean --windowed --name AudioInventory \
+  --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns \
+  --hidden-import inventory.selfcert --hidden-import inventory.winfirewall --hidden-import inventory.updater \
+  --hidden-import inventory.autostart AudioInventory.py
+
+VERSION=$($PY -c "import inventory; print(inventory.__version__)")
+ARCH=$(dpkg --print-architecture)
+ROOT=$(mktemp -d)
+mkdir -p "$ROOT/DEBIAN" "$ROOT/opt" "$ROOT/usr/bin" "$ROOT/usr/share/applications" "$ROOT/usr/share/doc/audioinventory"
+cp -a dist/AudioInventory "$ROOT/opt/audioinventory"
+ln -s /opt/audioinventory/AudioInventory "$ROOT/usr/bin/audioinventory"
+install -m 644 installer/linux/audioinventory.desktop "$ROOT/usr/share/applications/"
+for s in 16 32 64 256; do
+  install -D -m 644 "icons/icon-$s.png" "$ROOT/usr/share/icons/hicolor/${s}x${s}/apps/audioinventory.png"
+done
+install -m 644 LICENSE "$ROOT/usr/share/doc/audioinventory/copyright"
+
+cat > "$ROOT/DEBIAN/control" <<CONTROL
+Package: audioinventory
+Version: $VERSION
+Section: misc
+Priority: optional
+Architecture: $ARCH
+Installed-Size: $(du -sk "$ROOT" | cut -f1)
+Depends: libc6 (>= 2.35), libx11-6, libxft2, libfontconfig1, libxss1
+Recommends: cups-client, fonts-urw-base35
+Maintainer: Kyle Jensen Sound Design <KyleJensenSound@users.noreply.github.com>
+Homepage: https://github.com/KyleJensenSound/AudioInventory
+Description: Audio equipment inventory with barcode labels and check-out
+ Tracks audio equipment, checks it out to people, prints barcode labels for
+ 12 mm Brother P-Touch tape and imports and exports CSV files. It can also act
+ as a web server so other computers, tablets and phones can use it in a browser.
+CONTROL
+cat > "$ROOT/DEBIAN/postinst" <<'SCRIPT'
+#!/bin/sh
+set -e
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+exit 0
+SCRIPT
+cp "$ROOT/DEBIAN/postinst" "$ROOT/DEBIAN/postrm"
+chmod 755 "$ROOT/DEBIAN/postinst" "$ROOT/DEBIAN/postrm"
+
+dpkg-deb --root-owner-group -Zxz --build "$ROOT" "dist/audioinventory_${VERSION}_${ARCH}.deb"
+rm -rf "$ROOT"
+echo "Built dist/audioinventory_${VERSION}_${ARCH}.deb"

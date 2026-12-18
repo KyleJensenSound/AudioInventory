@@ -106,6 +106,18 @@ class UpdaterTests(unittest.TestCase):
         with mock.patch.object(updater, "IS_WIN", False), mock.patch.object(updater, "IS_MAC", True):
             self.assertEqual([n for n in names if updater.asset_wanted(n)], [names[2]])
 
+    def test_picks_the_linux_package(self):
+        names = ["audioinventory_2.0.0_amd64.deb", "audioinventory_2.0.0_arm64.deb",
+                 "audioinventory-2.0.0-1-x86_64.pkg.tar.zst", "AudioInventory-2.0.0.dmg"]
+        with mock.patch.object(updater, "IS_WIN", False), mock.patch.object(updater, "IS_MAC", False), \
+                mock.patch.object(updater.sys, "platform", "linux"):
+            for kind, machine, want in (("deb", "x86_64", 0), ("deb", "aarch64", 1), ("arch", "x86_64", 2)):
+                with mock.patch.object(updater, "linux_package_kind", lambda k=kind: k), \
+                        mock.patch.object(updater.platform, "machine", lambda m=machine: m):
+                    self.assertEqual([n for n in names if updater.asset_wanted(n)], [names[want]], (kind, machine))
+            with mock.patch.object(updater, "linux_package_kind", lambda: "arch"):
+                self.assertIn("pacman -U", updater.linux_install_hint(names[2]))
+
     def test_check_and_download(self):
         cfg = {}
         with mock.patch.object(updater, "IS_WIN", True), mock.patch.object(updater, "IS_MAC", False), \

@@ -2,6 +2,8 @@
 #   * Windows x64  (Intel/AMD PCs)          AudioInventory-Setup-<version>-x64.exe
 #   * Windows ARM64 (Snapdragon/ARM PCs)    AudioInventory-Setup-<version>-arm64.exe
 #   * macOS universal (Apple silicon + Intel) AudioInventory-<version>.dmg
+#   * Debian/Ubuntu, 64-bit PC and ARM64       audioinventory_<version>_amd64.deb / _arm64.deb
+#   * Arch Linux, 64-bit PC                    audioinventory-<version>-1-x86_64.pkg.tar.zst
 #
 # Runs when a version tag such as v1.2.0 is pushed, or by hand from the Actions tab
 # (Build installers > Run workflow), which releases the version in inventory/__init__.py.
@@ -64,7 +66,7 @@ jobs:
           # gives this build its build number and writes installer\version_info.txt
           python stamp_build.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons\AudioInventory.ico --version-file installer\version_info.txt --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall AudioInventory.py
+          python -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons\AudioInventory.ico --version-file installer\version_info.txt --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall --hidden-import inventory.updater --hidden-import inventory.autostart AudioInventory.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build installer
         shell: pwsh
@@ -103,7 +105,7 @@ jobs:
         run: |
           python3 -m pip install --upgrade pyinstaller
           python3 stamp_build.py
-          python3 -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons/AudioInventory.icns --osx-bundle-identifier com.kylejensensounddesign.audioinventory --target-arch universal2 --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall AudioInventory.py
+          python3 -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons/AudioInventory.icns --osx-bundle-identifier com.kylejensensounddesign.audioinventory --target-arch universal2 --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall --hidden-import inventory.updater --hidden-import inventory.autostart AudioInventory.py
       - name: Set the app's name, version and copyright, and sign it
         run: |
           VERSION=$(python3 -c "import inventory; print(inventory.__version__)")
@@ -143,9 +145,97 @@ jobs:
           path: dist/AudioInventory-*.dmg
           if-no-files-found: error
 
+  linux:
+    name: Linux ${{ matrix.arch }} (.deb)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # Built on Ubuntu 22.04 (an older system) so the app also runs on newer ones: Ubuntu 22.04+,
+    # Debian 12+, Linux Mint 21+ and Arch
+    container: ubuntu:22.04
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get -qq update
+          DEBIAN_FRONTEND=noninteractive apt-get -qq install -y python3 python3-venv python3-dev python3-tk binutils \
+            ca-certificates curl xvfb xauth >/dev/null
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover tests
+      - name: Build the app and the .deb
+        run: bash installer/linux/build_linux.sh
+      - name: Install the .deb and check the app starts
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get -qq install -y ./dist/audioinventory_*_${{ matrix.arch }}.deb >/dev/null
+          export HOME=$(mktemp -d)
+          audioinventory --serve --port 8099 --no-https & sleep 5
+          curl -fsS -o /dev/null http://127.0.0.1:8099/ && echo "web server answers"
+          kill %1
+          set +e; timeout 10 xvfb-run -a audioinventory; code=$?; set -e
+          [ "$code" = 124 ] || { echo "::error::the window app exited early (code $code)"; exit 1; }
+          echo "window app runs"
+      - name: Keep the built app for the Arch package
+        run: tar -C dist -czf linux-app.tar.gz AudioInventory
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux-deb-${{ matrix.arch }}
+          path: dist/audioinventory_*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-app-${{ matrix.arch }}
+          path: linux-app.tar.gz
+          if-no-files-found: error
+
+  arch:
+    name: Arch Linux x86_64 (.pkg.tar.zst)
+    needs: linux
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-app-amd64
+      - name: Make the Arch package
+        run: |
+          VERSION=$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' inventory/__init__.py)   # no Python in this container
+          echo "version $VERSION"
+          mkdir -p /tmp/pkg
+          tar -xzf linux-app.tar.gz -C /tmp/pkg
+          cp installer/linux/arch/PKGBUILD installer/linux/audioinventory.desktop LICENSE /tmp/pkg/
+          for s in 16 32 64 256; do cp "icons/icon-$s.png" /tmp/pkg/; done
+          sed -i "s/^pkgver=.*/pkgver=$VERSION/" /tmp/pkg/PKGBUILD
+          useradd -m builder && chown -R builder /tmp/pkg
+          su builder -c "cd /tmp/pkg && makepkg --nodeps --noconfirm"
+          mkdir -p dist && cp /tmp/pkg/*.pkg.tar.zst dist/
+          ls -l dist
+      - name: Install the package and check the app starts
+        run: |
+          pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth >/dev/null
+          pacman -U --noconfirm dist/*.pkg.tar.zst
+          pacman -Qi audioinventory | head -12
+          export HOME=$(mktemp -d)
+          audioinventory --serve --port 8099 --no-https & sleep 5
+          curl -fsS -o /dev/null http://127.0.0.1:8099/ && echo "web server answers"
+          kill %1
+          set +e; timeout 10 xvfb-run -a audioinventory; code=$?; set -e
+          [ "$code" = 124 ] || { echo "::error::the window app exited early (code $code)"; exit 1; }
+          echo "window app runs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
   release:
     name: Publish release
-    needs: [windows, mac]
+    needs: [windows, mac, linux, arch]
     if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-latest
     permissions:
@@ -176,12 +266,17 @@ jobs:
           | **Windows** PC with an Intel or AMD processor (most PCs) | \`AudioInventory-Setup-$VERSION-x64.exe\` |
           | **Windows** PC with an ARM processor (Snapdragon, Surface Pro X, Copilot+ ARM laptops) | \`AudioInventory-Setup-$VERSION-arm64.exe\` |
           | **Mac**, Apple silicon (M1 or later) or Intel, macOS 11 or later | \`AudioInventory-$VERSION.dmg\` |
+          | **Debian, Ubuntu, Linux Mint** and relatives, 64-bit PC (Debian 12+, Ubuntu 22.04+) | \`audioinventory_${VERSION}_amd64.deb\` |
+          | **Debian, Ubuntu, Raspberry Pi OS** on 64-bit ARM (Raspberry Pi 4/5 and others) | \`audioinventory_${VERSION}_arm64.deb\` |
+          | **Arch Linux**, Manjaro, EndeavourOS, 64-bit PC | \`audioinventory-${VERSION}-1-x86_64.pkg.tar.zst\` |
 
           Not sure which Windows you have? *Settings > System > About > System type* says "x64-based" or "ARM-based".
 
           The installers aren't signed, so the first time you run them:
           * **Windows:** if SmartScreen appears, click **More info > Run anyway**.
           * **Mac:** open the .dmg, drag **Audio Inventory** onto **Applications**, then right-click the app > **Open** > **Open**.
+          * **Debian/Ubuntu:** open the .deb with your software installer, or run \`sudo apt install ./audioinventory_${VERSION}_amd64.deb\` (or \`_arm64.deb\`) in the folder you downloaded it to.
+          * **Arch:** run \`sudo pacman -U audioinventory-${VERSION}-1-x86_64.pkg.tar.zst\` in the folder you downloaded it to.
 
           Your inventory database is kept when you install a newer version.
           EOF

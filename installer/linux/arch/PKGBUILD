@@ -1,0 +1,26 @@
+# Arch Linux package for Audio Inventory, made from the already-built Linux app.
+# The GitHub workflow puts these next to this file before running makepkg:
+#   AudioInventory/ (the app from installer/linux/build_linux.sh), audioinventory.desktop,
+#   icon-16.png icon-32.png icon-64.png icon-256.png and LICENSE
+pkgname=audioinventory
+pkgver=0        # set to the app's version by the workflow
+pkgrel=1
+pkgdesc="Audio equipment inventory with barcode labels for P-Touch tape, check-out and a web server"
+arch=('x86_64')
+url="https://github.com/KyleJensenSound/AudioInventory"
+license=('MIT')
+depends=('glibc' 'libx11' 'libxft' 'fontconfig' 'libxss')
+optdepends=('cups: printing labels'
+            'gsfonts: URW Gothic, the font used when Century Gothic is not installed')
+options=('!strip' '!debug')   # stripping would break the app's bundled Python
+
+package() {
+  install -d "$pkgdir/opt" "$pkgdir/usr/bin"
+  cp -a "$startdir/AudioInventory" "$pkgdir/opt/audioinventory"
+  ln -s /opt/audioinventory/AudioInventory "$pkgdir/usr/bin/audioinventory"
+  install -Dm644 "$startdir/audioinventory.desktop" "$pkgdir/usr/share/applications/audioinventory.desktop"
+  for s in 16 32 64 256; do
+    install -Dm644 "$startdir/icon-$s.png" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/audioinventory.png"
+  done
+  install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

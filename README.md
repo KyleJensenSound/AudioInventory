@@ -17,6 +17,9 @@ Under *Assets*, download the one for your computer:
 | Windows PC with an Intel or AMD processor (most PCs) | `AudioInventory-Setup-<version>-x64.exe` |
 | Windows PC with an ARM processor (Snapdragon, Surface Pro X, ARM Copilot+ laptops) | `AudioInventory-Setup-<version>-arm64.exe` |
 | Mac with Apple silicon (M1 or later) or an Intel processor, macOS 11 or later | `AudioInventory-<version>.dmg` |
+| Debian 12+, Ubuntu 22.04+, Linux Mint 21+ and relatives, 64-bit PC | `audioinventory_<version>_amd64.deb` |
+| Debian, Ubuntu or Raspberry Pi OS on 64-bit ARM (e.g. Raspberry Pi 4 or 5) | `audioinventory_<version>_arm64.deb` |
+| Arch Linux, Manjaro, EndeavourOS, 64-bit PC | `audioinventory-<version>-1-x86_64.pkg.tar.zst` |
 
 Not sure which Windows you have? Open *Settings > System > About* and look at *System type*:
 "x64-based" or "ARM-based".
@@ -25,9 +28,32 @@ Not sure which Windows you have? Open *Settings > System > About* and look at *S
   protected your PC, click **More info > Run anyway** (the installer isn't code-signed).
 * **Mac:** open the .dmg and drag **Audio Inventory** onto **Applications**. The first time, right-click
   the app in Applications and choose **Open**, then **Open** again (it isn't signed by Apple).
+* **Debian / Ubuntu / Mint / Raspberry Pi OS:** open the .deb with your software installer, or in the
+  folder you downloaded it to run `sudo apt install ./audioinventory_<version>_amd64.deb` (or `_arm64.deb`).
+* **Arch / Manjaro:** in the folder you downloaded it to run
+  `sudo pacman -U audioinventory-<version>-1-x86_64.pkg.tar.zst`.
+
+On Linux the program appears in your applications menu as **Audio Inventory**, and `audioinventory`
+starts it from a terminal (`audioinventory --serve` runs only the web server, with no window). It
+is installed in `/opt/audioinventory`; your database is in `~/.local/share/AudioInventory`.
+Remove it with `sudo apt remove audioinventory` or `sudo pacman -R audioinventory`; your database
+stays.
 
 Installing a newer version over an older one keeps your inventory database and settings.
 Python is not needed when you use the installers.
+
+## Starting it when you log in
+
+Tick **File → Start Audio Inventory when I log in** and the program opens by itself each time you
+log in to the computer. Tick **…minimized** as well to have it wait in the taskbar or Dock instead of
+opening its window, which is handy when the computer runs the web server for others (see
+*Server → Web server settings → Start the web server when Audio Inventory opens*). Untick it to stop.
+
+It's a per-user setting stored by the operating system: a *Run* entry in the registry on Windows,
+a launch agent in `~/Library/LaunchAgents` on a Mac, and `~/.config/autostart/audioinventory.desktop`
+on Linux (GNOME, KDE, Xfce, Cinnamon and others). On Windows, it also shows up in *Task Manager →
+Startup apps*, where it can be turned off too. A Mac may show a notification that a "background item" was added;
+that is this setting.
 
 ## What the Windows installer does
 
@@ -79,12 +105,18 @@ by `stamp_build.py`. The app icon is in `icons/`; to redraw it, change and run
 
 ## Building the installers and publishing a release
 
-The GitHub Actions workflow builds three installers and attaches them to a release on the
+The GitHub Actions workflow builds six installers and attaches them to a release on the
 [Releases page](https://github.com/KyleJensenSound/AudioInventory/releases):
 
 * Windows x64 and Windows ARM64, each built natively on its own kind of Windows;
 * one Mac .dmg whose app runs natively on both Apple silicon and Intel Macs (universal), built with
-  python.org's Python.
+  python.org's Python;
+* Linux .deb packages for 64-bit PCs and 64-bit ARM, built in an Ubuntu 22.04 container so they run
+  on that and anything newer (`installer/linux/build_linux.sh`);
+* an Arch Linux package made from the same 64-bit PC build (`installer/linux/arch/PKGBUILD`).
+
+Each Linux package is installed and started (web server and window) in a clean system as part of
+the build.
 
 To publish a new version:
 

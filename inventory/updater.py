@@ -23,7 +23,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import re
+import shutil
 import sqlite3
 import ssl
 import subprocess
@@ -121,7 +123,26 @@ def asset_wanted(name: str) -> bool:
     if IS_WIN:
         arch = "arm64" if "arm64" in sysconfig.get_platform() else "x64"   # same kind as this app
         return name.lower().endswith(f"-{arch}.exe")
+    if sys.platform.startswith("linux"):
+        machine = platform.machine().lower()
+        if linux_package_kind() == "arch":
+            return name.lower().endswith(f"-{'aarch64' if machine in ('aarch64', 'arm64') else 'x86_64'}.pkg.tar.zst")
+        return name.lower().endswith(f"_{'arm64' if machine in ('aarch64', 'arm64') else 'amd64'}.deb")
     return False
+
+
+def linux_package_kind() -> str:
+    """"arch" on Arch Linux and its relatives (pacman), otherwise "deb" (Debian, Ubuntu, Mint...)."""
+    if os.path.exists("/etc/arch-release") or (shutil.which("pacman") and not shutil.which("dpkg")):
+        return "arch"
+    return "deb"
+
+
+def linux_install_hint(asset_name: str) -> str:
+    """The command that installs a downloaded Linux package."""
+    if linux_package_kind() == "arch":
+        return f"sudo pacman -U ~/Downloads/{asset_name}"
+    return f"sudo apt install ~/Downloads/{asset_name}"
 
 
 def latest_release(url: str = API_URL) -> dict:

@@ -15,6 +15,7 @@ from . import db as dbm
 from . import labels as lab
 from . import printing
 from . import updater
+from . import autostart
 from .config import app_data_dir, load_config, save_config
 from .db import InventoryDB, is_true, is_overdue, short_date, person_display
 
@@ -1837,8 +1838,8 @@ class ListsDialog(Dialog):
 # --------------------------------------------------------------- main window
 
 class App(tk.Tk):
-    def __init__(self, db_path: str | None = None):
-        super().__init__()
+    def __init__(self, db_path: str | None = None, minimized: bool = False):
+        super().__init__(className="AudioInventory")   # Linux desktops match this to the menu entry
         self.title(APP_NAME)
         self._set_icon()
         self.geometry("1280x780")
@@ -1895,6 +1896,12 @@ class App(tk.Tk):
         if self.cfg.get("web_autostart"):
             self.after(300, lambda: self.start_web(quiet=True))
         self.after(1500, self._startup_updates)
+        if minimized:
+            self.iconify()                      # started at log-in: wait in the taskbar / Dock
+        try:
+            autostart.refresh()                 # keep a log-in entry pointing at this copy of the app
+        except Exception:                       # noqa: BLE001
+            pass
 
     def _set_icon(self):
         from . import appicon
@@ -1960,6 +1967,16 @@ class App(tk.Tk):
                           command=lambda: (self.cfg.__setitem__("export_folder_column", self.export_folder.get()),
                                            save_config(self.cfg)))
         f.add_separator()
+        if autostart.supported():
+            s = autostart.status()
+            self.login_start = tk.BooleanVar(value=s["enabled"])
+            self.login_min = tk.BooleanVar(value=s["minimized"])
+            f.add_checkbutton(label=f"Start {APP_NAME} when I log in", variable=self.login_start,
+                              command=self._set_login_start)
+            f.add_checkbutton(label="    …minimized", variable=self.login_min, command=self._set_login_start,
+                              state="normal" if s["enabled"] else "disabled")
+            self._login_menu = (f, f.index("end"))
+            f.add_separator()
         f.add_command(label="New database…", command=self.new_db)
         f.add_command(label="Open database…", command=self.open_db)
         f.add_command(label="Back up database…", command=self.backup_db)
@@ -2144,6 +2161,23 @@ class App(tk.Tk):
         ListsDialog(self, self.db).show()
         self.refresh_all()
 
+    # start at log-in ------------------------------------------------------
+    def _set_login_start(self):
+        on, minimized = self.login_start.get(), self.login_min.get()
+        try:
+            autostart.set_enabled(on, minimized)
+        except Exception as e:                                   # noqa: BLE001
+            messagebox.showerror(APP_NAME, f"Couldn't change the log-in setting ({e}).", parent=self)
+        s = autostart.status()                                   # show what the system really has now
+        self.login_start.set(s["enabled"])
+        self.login_min.set(s["minimized"])
+        menu, index = self._login_menu
+        menu.entryconfigure(index, state="normal" if s["enabled"] else "disabled")
+        if s["enabled"]:
+            self.status(f"{APP_NAME} will start{' minimized' if s['minimized'] else ''} when you log in.")
+        else:
+            self.status(f"{APP_NAME} won't start when you log in.")
+
     # updates --------------------------------------------------------------
     def _startup_updates(self):
         was = self.cfg.pop("update_installed_from", None)
@@ -2291,10 +2325,17 @@ class UpdateDialog(Dialog):
                             variable=self.auto).pack(anchor="w", pady=(8, 0))
         else:
             self.auto = None
-            why = ("This copy runs from the Python source files, so it can't update itself."
-                   if not updater.FROZEN else "This release has no installer for this computer.")
-            ttk.Label(f, text=f"{why} Download the new version from the release page.",
-                      wraplength=520, foreground="#555").pack(anchor="w")
+            if not updater.FROZEN:
+                why = ("This copy runs from the Python source files, so it can't update itself. "
+                       "Download the new version from the release page.")
+            elif sys.platform.startswith("linux") and rel.get("asset"):
+                name = rel["asset"]["name"]
+                why = (f"On Linux, updates are installed with your package manager: download {name} from the "
+                       f"release page, then open it with your software installer or run\n"
+                       f"{updater.linux_install_hint(name)}")
+            else:
+                why = "This release has no installer for this computer. Download the new version from the release page."
+            ttk.Label(f, text=why, wraplength=520, foreground="#555").pack(anchor="w")
         b = ttk.Frame(f)
         b.pack(fill="x", pady=(14, 0))
         if installable:
@@ -2560,7 +2601,7 @@ class WebServerDialog(Dialog):
         self.destroy()
 
 
-def main(argv=None):
+def main(argv=None, minimized=False):
     argv = argv if argv is not None else sys.argv[1:]
     if sys.platform == "win32":
         # Show our own icon in the taskbar, not Python's, when running from the source files
@@ -2573,5 +2614,5 @@ def main(argv=None):
     db_path = argv[0] if argv else cfg.get("db_path") or os.path.join(app_data_dir(), "inventory.db")
     if updater.install_pending_at_launch(cfg, db_path, save_config):
         return                                  # the installer takes over and starts the new version
-    app = App(argv[0] if argv else None)
+    app = App(argv[0] if argv else None, minimized=minimized)
     app.mainloop()

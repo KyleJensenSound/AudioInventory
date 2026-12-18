@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Audio Inventory
+GenericName=Equipment Inventory
+Comment=Track audio equipment, check it out to people and print barcode labels
+Exec=/usr/bin/audioinventory %f
+Icon=audioinventory
+Terminal=false
+Categories=Office;Database;AudioVideo;
+Keywords=inventory;equipment;barcode;checkout;audio;
+StartupWMClass=AudioInventory

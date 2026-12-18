@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Start Audio Inventory.
 
-    AudioInventory.py [database.db]                 desktop app
+    AudioInventory.py [database.db] [--minimized]   desktop app (--minimized: start in the taskbar / Dock)
     AudioInventory.py --serve [--port 8080] [--password X] [--name audioinventory] [--db database.db]
                                                     web server only, no window
 """
@@ -21,7 +21,9 @@ def main():
     ap.add_argument("--name", help="network name: <name>.local (default: saved setting or audioinventory)")
     ap.add_argument("--no-https", action="store_true", help="plain HTTP only (camera scanning needs HTTPS)")
     ap.add_argument("--db", help="database file (same as the positional argument)")
-    args = ap.parse_args()
+    ap.add_argument("--minimized", action="store_true", help="start with the window minimized (used at log-in)")
+    # parse_known_args: macOS can add its own arguments (such as -psn_...) when it starts an app
+    args, _unknown = ap.parse_known_args()
     db_path = args.db or args.database
     if args.serve:
         from inventory.config import load_config, default_db_path
@@ -38,7 +40,7 @@ def main():
         sys.exit("Tkinter is missing. On macOS with Homebrew run: brew install python-tk\n"
                  "(Or run the web server only: AudioInventory.py --serve)")
     from inventory.gui import main as gui_main
-    gui_main([db_path] if db_path else [])
+    gui_main([db_path] if db_path else [], minimized=args.minimized)
 
 
 if __name__ == "__main__":

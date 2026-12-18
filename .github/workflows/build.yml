@@ -8,6 +8,11 @@
 name: Build installers
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the installers as a release (untick to only test the build)"
+        type: boolean
+        default: true
   push:
     tags: ["v*"]
 
@@ -141,6 +146,7 @@ jobs:
   release:
     name: Publish release
     needs: [windows, mac]
+    if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: write

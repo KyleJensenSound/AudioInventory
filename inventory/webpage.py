@@ -40,6 +40,11 @@ background:none;padding:7px 14px;cursor:pointer}
 .menu .items button:hover,.menu .items label:hover{background:var(--accent-soft)}
 .menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
 header .spacer{flex:1}header .conn{font-size:12px;color:#b8c2d6}
+#light{flex:none;width:13px;height:13px;border-radius:50%;margin:0 2px 0 8px;background:#8a94a6;border:2px solid rgba(255,255,255,.35);transition:background .3s,box-shadow .3s}
+#light.ok{background:#2fbf55;box-shadow:0 0 7px 1px rgba(47,191,85,.75)}
+#light.bad{background:#e5343d;box-shadow:0 0 7px 1px rgba(229,52,61,.8);animation:blink 1.2s ease-in-out infinite}
+@keyframes blink{50%{box-shadow:0 0 1px 0 rgba(229,52,61,.3)}}
+@media (prefers-reduced-motion:reduce){#light.bad{animation:none}}
 nav.tabs{display:flex;gap:2px;padding:8px 12px 0;background:var(--bg);border-bottom:1px solid var(--line)}
 nav.tabs button{border:1px solid transparent;border-bottom:0;border-radius:var(--radius) var(--radius) 0 0;background:transparent;padding:7px 16px}
 nav.tabs button.active{background:var(--panel);border-color:var(--line);margin-bottom:-1px;font-weight:600}
@@ -159,6 +164,7 @@ a.button{display:inline-block;text-decoration:none;border:1px solid var(--accent
   </div></div>
   <div class="spacer"></div>
   <span class="conn" id="conn">Connecting…</span>
+  <span id="light" role="status" aria-live="polite" aria-label="Connecting to the database host" title="Connecting…"></span>
 </header>
 <nav class="tabs">
   <button data-tab="assets" class="active">Assets</button>
@@ -265,7 +271,14 @@ async function api(path, opts = {}) {
   const init = {method: opts.method || "GET", headers: {"X-Requested-With": "AudioInventory"}, credentials: "same-origin"};
   if (opts.json !== undefined) { init.body = JSON.stringify(opts.json); init.headers["Content-Type"] = "application/json"; }
   else if (opts.body !== undefined) { init.body = opts.body; init.headers["Content-Type"] = "text/csv"; }
-  const r = await fetch(path, init);
+  let timer;
+  if (opts.timeout) { const ac = new AbortController(); init.signal = ac.signal; timer = setTimeout(() => ac.abort(), opts.timeout); }
+  let r;
+  try { r = await fetch(path, init); }
+  catch (e) { setConn(false, "Not connected to the server"); throw new HttpError(0, "Can't reach the server. Check the network connection."); }
+  finally { clearTimeout(timer); }
+  if (r.ok) setConn(true);
+  else if (r.status >= 500) setConn(false, "The server can't read the database");
   if (r.status === 401 && path !== "/api/login") { showLogin(); throw new HttpError(401, "Please sign in"); }
   if (opts.blob) { if (!r.ok) throw new HttpError(r.status, (await r.json()).error); return r; }
   const data = await r.json().catch(() => ({error: `HTTP ${r.status}`}));
@@ -1089,16 +1102,31 @@ document.addEventListener("keydown", e => {
   if (mod && e.key.toLowerCase() === "n" && e.altKey) { e.preventDefault(); newAsset(); }
   if (mod && e.key.toLowerCase() === "p" && state.tab === "assets") { e.preventDefault(); assetLabels(); }
 });
+// connection light, top right: green = connected to the database host, red = not connected
+function setConn(ok, why) {
+  const text = ok ? `Connected · ${location.host}` : (why || "Not connected to the server");
+  const light = $("#light"); if (!light) return;
+  light.className = ok ? "ok" : "bad";
+  light.title = ok ? `Connected to the database on ${location.host}` : `Disconnected: ${text}`;
+  light.setAttribute("aria-label", light.title);
+  $("#conn").textContent = ok ? text : `⚠ ${text}`;
+}
 // keep every browser and the desktop app in step: poll for changes made elsewhere
 async function poll() {
-  try { const r = await api("/api/version"); $("#conn").textContent = `Connected · ${location.host}`;
-    if (VERSION && r.version !== VERSION) await refreshAll(); } catch (e) { $("#conn").textContent = e.status === 401 ? "Signed out" : "⚠ Not connected to the server"; }
+  if (poll.busy) return; poll.busy = true;
+  try { const r = await api("/api/version", {timeout: 5000});
+    if (VERSION && r.version !== VERSION) await refreshAll(); }
+  catch (e) { if (e.status === 401) setConn(false, "Signed out"); }
+  finally { poll.busy = false; }
 }
+addEventListener("offline", () => setConn(false, "This device is offline"));
+addEventListener("online", poll);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 async function start() {
-  await refreshAll(); drawCart(); drawLog(); $("#conn").textContent = `Connected · ${location.host}`;
+  await refreshAll(); drawCart(); drawLog(); setConn(true);
   if (!start.timer) start.timer = setInterval(poll, 3000);
 }
-(async () => { try { const s = await api("/api/session"); if (!s.ok) return showLogin(); await start(); } catch (e) { $("#conn").textContent = "⚠ Cannot reach the server"; } })();
+(async () => { try { const s = await api("/api/session"); if (!s.ok) return showLogin(); await start(); } catch (e) { setConn(false, "Cannot reach the server"); } })();
 </script>
 </body>
 </html>

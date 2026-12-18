@@ -64,6 +64,10 @@ Source: "..\dist\AudioInventory\*"; DestDir: "{app}"; Flags: ignoreversion recur
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "KyleJensenSoundDesign.AudioInventory"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "KyleJensenSoundDesign.AudioInventory"; Tasks: desktopicon
 
+[Registry]
+; "Start Audio Inventory when I log in" (File menu) writes this value; remove it when uninstalling
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Audio Inventory"; Flags: dontcreatekey uninsdeletevalue
+
 [Run]
 ; remove any old rules for this program (a cancelled firewall question leaves a "block" rule), then allow it
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all dir=in program=""{app}\{#AppExe}"""; Flags: runhidden; Tasks: firewall; StatusMsg: "Configuring Windows Firewall..."

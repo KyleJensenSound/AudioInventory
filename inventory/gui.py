@@ -139,16 +139,16 @@ NO_TARGET = object()   # drop target meaning "not a folder"
 NO_FOLDER_LABEL = "(no folder)"
 
 
-def folder_choices(db: InventoryDB) -> list[tuple[str, int]]:
-    """[(path, id)] sorted by path, e.g. ("Shows/Sister Act", 4)."""
-    return sorted(((path, fid) for fid, path in db.folder_paths().items()), key=lambda t: t[0].lower())
+def folder_choices(db: InventoryDB, kind: str) -> list[tuple[str, int]]:
+    """[(path, id)] of the asset or people folders, sorted by path, e.g. ("Shows/Sister Act", 4)."""
+    return sorted(((path, fid) for fid, path in db.folder_paths(kind).items()), key=lambda t: t[0].lower())
 
 
 class FolderCombo(ttk.Combobox):
     """Read-only drop-down of folder paths. get_folder() returns an id or None."""
 
-    def __init__(self, master, db: InventoryDB, folder_id=None, **kw):
-        self.choices = folder_choices(db)
+    def __init__(self, master, db: InventoryDB, kind: str, folder_id=None, **kw):
+        self.choices = folder_choices(db, kind)
         super().__init__(master, values=[NO_FOLDER_LABEL] + [p for p, _ in self.choices], state="readonly", **kw)
         path = dict((i, p) for p, i in self.choices).get(folder_id)
         self.set(path or NO_FOLDER_LABEL)
@@ -160,8 +160,8 @@ class FolderCombo(ttk.Combobox):
 class FolderPane(ttk.Frame):
     """Folder tree shown beside the asset and people lists.
 
-    Folders are shared: the same tree is used on both tabs, so one folder can
-    hold a show's gear and its crew. Selecting a folder shows what is inside it
+    The Assets tab shows only asset folders and the People tab only people
+    folders; each tab has its own tree. Selecting a folder shows what is inside it
     and in its subfolders. Drag rows from the list onto a folder to file them;
     drag a folder onto another to nest it.
     """
@@ -244,7 +244,7 @@ class FolderPane(ttk.Frame):
         sel = self.tree.selection()[0] if self.tree.selection() else "all"
         self.tree.delete(*self.tree.get_children())
         counts = db.folder_counts(self.kind)
-        folders = db.folders()
+        folders = db.folders(self.kind)
         children: dict = {}
         for f in folders:
             children.setdefault(f["parent_id"], []).append(f)
@@ -285,7 +285,7 @@ class FolderPane(ttk.Frame):
         if not name:
             return
         try:
-            fid = self.app.db.create_folder(name, parent_id)
+            fid = self.app.db.create_folder(name, parent_id, kind=self.kind)
         except ValueError as e:
             messagebox.showerror("New folder", str(e), parent=self)
             return
@@ -328,13 +328,13 @@ class FolderPane(ttk.Frame):
             return
         db = self.app.db
         ids = db.folder_descendants(fid)
-        n_assets = len(db.search_assets(folder=fid))
-        n_people = len(db.all_people(fid))
+        inside = (f"{len(db.search_assets(folder=fid))} asset(s)" if self.kind == "asset"
+                  else f"{len(db.all_people(fid))} person/people")
         sub = f" and its {len(ids) - 1} subfolder(s)" if len(ids) > 1 else ""
         if not messagebox.askyesno(
                 "Delete folder",
                 f"Delete “{db.folder_path(fid)}”{sub}?\n\n"
-                f"The {n_assets} asset(s) and {n_people} person/people inside are NOT deleted; "
+                f"The {inside} inside are NOT deleted; "
                 f"they just won't be in a folder any more.", parent=self, icon="warning"):
             return
         db.delete_folder(fid)
@@ -463,9 +463,9 @@ def enable_item_drag(tree: ttk.Treeview, pane: FolderPane):
 class FolderPicker(Dialog):
     """Choose a folder to move items into. result = {"folder": id or None}."""
 
-    def __init__(self, master, db: InventoryDB, count: int, noun: str, current=None):
+    def __init__(self, master, db: InventoryDB, kind: str, count: int, noun: str, current=None):
         super().__init__(master, f"Move {count} {noun} to folder")
-        self.db = db
+        self.db, self.kind = db, kind
         f = ttk.Frame(self, padding=10)
         f.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(f, show="tree", selectmode="browse", height=14)
@@ -484,7 +484,7 @@ class FolderPicker(Dialog):
         self.tree.delete(*self.tree.get_children())
         self.tree.insert("", "end", iid="none", text="(no folder: remove from folder)")
         children: dict = {}
-        for fo in self.db.folders():
+        for fo in self.db.folders(self.kind):
             children.setdefault(fo["parent_id"], []).append(fo)
 
         def add(piid, pid):
@@ -507,7 +507,7 @@ class FolderPicker(Dialog):
         if not name or not name.strip():
             return
         try:
-            fid = self.db.create_folder(name, parent)
+            fid = self.db.create_folder(name, parent, kind=self.kind)
         except ValueError as e:
             messagebox.showerror("New folder", str(e), parent=self)
             return
@@ -570,7 +570,7 @@ class AssetDialog(Dialog):
         top = ttk.Frame(self, padding=(10, 10, 10, 0))
         top.pack(fill="x")
         ttk.Label(top, text="Folder").pack(side="left", padx=(0, 8))
-        self.folder = FolderCombo(top, db, folder_id, width=40)
+        self.folder = FolderCombo(top, db, "asset", folder_id, width=40)
         self.folder.pack(side="left")
         if copy:
             for k in ["ASSETID", "ASSETBARCODE", "SERIALNUMBER", "DATECREATED", "DATEUPDATED", "AUTOBARCODE",
@@ -687,7 +687,7 @@ class PersonDialog(Dialog):
                 e.focus_set()
         n = len(self.FIELDS)
         ttk.Label(f, text="Folder").grid(row=n, column=0, sticky="w", pady=3, padx=(0, 8))
-        self.folder = FolderCombo(f, db, folder_id, width=38)
+        self.folder = FolderCombo(f, db, "person", folder_id, width=38)
         self.folder.grid(row=n, column=1, sticky="ew", pady=3)
         ttk.Label(f, text="Leave the barcode blank to assign one automatically (PSN#######).",
                   foreground="#666").grid(row=n + 1, column=0, columnspan=2, sticky="w", pady=(6, 0))
@@ -1257,7 +1257,7 @@ class AssetsTab(ttk.Frame):
         ids = self.selected_ids()
         if not ids:
             return
-        res = FolderPicker(self, self.app.db, len(ids), "asset(s)",
+        res = FolderPicker(self, self.app.db, "asset", len(ids), "asset(s)",
                            self.app.db.folder_of("asset", ids[0])).show()
         if res:
             self.folders.file_items(ids, res["folder"])
@@ -1525,7 +1525,7 @@ class PeopleTab(ttk.Frame):
         if not s:
             return
         ids = [int(i) for i in s]
-        res = FolderPicker(self, self.app.db, len(ids), "person/people",
+        res = FolderPicker(self, self.app.db, "person", len(ids), "person/people",
                            self.app.db.folder_of("person", ids[0])).show()
         if res:
             self.folders.file_items(ids, res["folder"])
@@ -1973,7 +1973,7 @@ class App(tk.Tk):
         a.add_command(label="Find…", accelerator=f"{MOD_LABEL}+F",
                       command=lambda: (self.nb.select(0), self.assets.search_entry.focus_set()))
         a.add_separator()
-        a.add_command(label="New folder…", command=lambda: self.assets.folders.new_folder())
+        a.add_command(label="New folder…", command=self._new_folder_here)
         a.add_command(label="Move selected assets to folder…", command=lambda: self.assets.move_to_folder())
         a.add_command(label="Duplicate selected asset…", command=lambda: self.assets.duplicate())
         a.add_command(label="Bulk edit selected assets…", command=lambda: self.assets.bulk_edit())
@@ -1994,6 +1994,14 @@ class App(tk.Tk):
 
     def status(self, text):
         self.statusbar.configure(text=text)
+
+    def _new_folder_here(self):
+        """Inventory > New folder: a people folder when on the People tab, otherwise an asset folder."""
+        if self.nb.select() == str(self.people):
+            self.people.folders.new_folder()
+        else:
+            self.nb.select(self.assets)
+            self.assets.folders.new_folder()
 
     def refresh_folders(self):
         self.assets.folders.refresh()

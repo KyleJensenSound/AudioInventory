@@ -84,11 +84,25 @@ class CoreTests(unittest.TestCase):
             self.db.create_folder("sister act", shows)          # duplicate name in same parent
         self.db.set_folder("asset", [799], sister)
         person = self.db.find_person("PSN0000103")
-        self.db.set_folder("person", [person["PERSONNEL_ID"]], sister)
+        # asset folders and people folders are separate trees
+        with self.assertRaises(ValueError):
+            self.db.set_folder("person", [person["PERSONNEL_ID"]], sister)
+        crew = self.db.create_folder("Shows", kind="person")    # same name is fine in the other tree
+        cast = self.db.create_folder("Sister Act", crew)
+        self.assertEqual(self.db.get_folder(cast)["kind"], "person")   # subfolders take the parent's kind
+        with self.assertRaises(ValueError):
+            self.db.create_folder("Gear", crew, kind="asset")
+        with self.assertRaises(ValueError):
+            self.db.move_folder(cast, shows)                    # can't nest across trees
+        self.db.set_folder("person", [person["PERSONNEL_ID"]], cast)
+        self.assertEqual({f["id"] for f in self.db.folders("asset")}, {shows, sister})
+        self.assertEqual({f["id"] for f in self.db.folders("person")}, {crew, cast})
+        self.assertEqual(self.db.folder_map("person"), {person["PERSONNEL_ID"]: "Shows/Sister Act"})
         # a parent folder shows what is in its subfolders
         self.assertEqual([a["ASSETID"] for a in self.db.search_assets(folder=shows)], [799])
         self.assertEqual([a["ASSETID"] for a in self.db.search_assets(folder="unfiled")], [800])
-        self.assertEqual(len(self.db.all_people(shows)), 1)
+        self.assertEqual(len(self.db.all_people(crew)), 1)
+        self.assertEqual(len(self.db.all_people(shows)), 0)
         with self.assertRaises(ValueError):
             self.db.move_folder(shows, sister)                  # no cycles
         # FOLDER column round-trips through CSV
@@ -103,9 +117,46 @@ class CoreTests(unittest.TestCase):
         other.close()
         # deleting a folder keeps its contents
         self.db.delete_folder(shows)
+        self.db.delete_folder(crew)
         self.assertEqual(self.db.folders(), [])
         self.assertEqual(self.db.asset_count(), 2)
         self.assertEqual(len(self.db.search_assets(folder="unfiled")), 2)
+
+    def test_old_shared_folders_are_split(self):
+        """Databases from before asset and people folders were separate are upgraded on opening."""
+        import sqlite3
+        path = os.path.join(self.dir, "old.db")
+        old = InventoryDB(path)
+        old.import_assets_csv(self.csv)
+        pid = old.find_person("PSN0000103")["PERSONNEL_ID"]
+        old.save_person({"FIRSTNAME": "Dana", "LASTNAME": "Lee"})
+        old.close()
+        con = sqlite3.connect(path)          # rebuild the old layout: one shared tree, no kind column
+        con.executescript("""
+            DROP TABLE folders;
+            CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                                  parent_id INTEGER REFERENCES folders(id));
+            INSERT INTO folders VALUES (1, 'Shows', NULL), (2, 'Sister Act', 1), (3, 'Spares', 1),
+                                       (4, 'Crew', NULL), (5, 'Empty', NULL);
+            DELETE FROM folder_items;""")
+        con.execute("INSERT INTO folder_items VALUES ('asset', 799, 2), ('asset', 800, 3), "
+                    "('person', ?, 2)", (pid,))
+        con.execute("INSERT INTO folder_items SELECT 'person', PERSONNEL_ID, 4 FROM people WHERE PERSONNEL_ID != ?",
+                    (pid,))
+        con.commit()
+        con.close()
+        db = InventoryDB(path)
+        assets = {db.folder_path(f["id"]) for f in db.folders("asset")}
+        people = {db.folder_path(f["id"]) for f in db.folders("person")}
+        self.assertEqual(assets, {"Shows", "Shows/Sister Act", "Shows/Spares", "Empty"})
+        self.assertEqual(people, {"Shows", "Shows/Sister Act", "Crew", "Empty"})
+        self.assertEqual(db.folder_map("asset"), {799: "Shows/Sister Act", 800: "Shows/Spares"})
+        self.assertEqual(db.folder_map("person")[pid], "Shows/Sister Act")
+        self.assertNotEqual(db.folder_of("asset", 799), db.folder_of("person", pid))
+        db.close()
+        db = InventoryDB(path)               # the upgrade runs once
+        self.assertEqual(len(db.folders()), 8)
+        db.close()
 
     def test_pick_media(self):
         M = printing.Media

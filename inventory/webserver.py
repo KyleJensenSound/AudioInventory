@@ -610,7 +610,10 @@ class RequestHandler(BaseHTTPRequestHandler):
     # folders --------------------------------------------------------------------
     def folder_create(self):
         b = self._jbody()
-        return {"id": self.db.create_folder(b.get("name", ""), opt_int(b.get("parent_id")))}
+        kind = b.get("kind") or None
+        if kind not in (None, "asset", "person"):
+            raise ApiError(400, "kind must be 'asset' or 'person'")
+        return {"id": self.db.create_folder(b.get("name", ""), opt_int(b.get("parent_id")), kind=kind)}
 
     def folder_update(self, fid):
         b = self._jbody()
@@ -625,7 +628,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         return {"ok": True}
 
     def folder_summary(self, fid):
-        return {"path": self.db.folder_path(int(fid)), "subfolders": len(self.db.folder_descendants(int(fid))) - 1,
+        f = self.db.get_folder(int(fid))
+        if not f:
+            raise ApiError(404, "Folder not found.")
+        return {"path": self.db.folder_path(int(fid)), "kind": f["kind"],
+                "subfolders": len(self.db.folder_descendants(int(fid))) - 1,
                 "assets": len(self.db.search_assets(folder=int(fid))),
                 "people": len(self.db.all_people(int(fid)))}
 

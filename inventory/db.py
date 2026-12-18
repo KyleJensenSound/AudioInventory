@@ -98,6 +98,16 @@ def person_display(first: str, last: str) -> str:
 
 # ------------------------------------------------------------------ database
 
+def _check_kind(kind: str) -> str:
+    if kind not in ("asset", "person"):
+        raise ValueError("kind must be 'asset' or 'person'")
+    return kind
+
+
+def _kind_noun(kind: str) -> str:
+    return "assets" if kind == "asset" else "people"
+
+
 class InventoryDB:
     def __init__(self, path: str, threaded: bool = False):
         """threaded=True lets the web server use this connection from its worker threads
@@ -155,7 +165,8 @@ class InventoryDB:
         CREATE TABLE IF NOT EXISTS folders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
-            parent_id INTEGER REFERENCES folders(id)
+            parent_id INTEGER REFERENCES folders(id),
+            kind TEXT NOT NULL DEFAULT 'asset'   -- 'asset' or 'person': which tab the folder belongs to
         );
         CREATE TABLE IF NOT EXISTS folder_items (
             kind TEXT NOT NULL,            -- 'asset' or 'person'
@@ -165,6 +176,9 @@ class InventoryDB:
         );
         CREATE INDEX IF NOT EXISTS ix_folder_items_folder ON folder_items(folder_id);
         """)
+        if "kind" not in [r[1] for r in self.conn.execute("PRAGMA table_info(folders)")]:
+            self.conn.execute("ALTER TABLE folders ADD COLUMN kind TEXT NOT NULL DEFAULT 'asset'")
+            self._split_folders_by_kind()
         if not self.conn.execute("SELECT 1 FROM lookups WHERE kind='status' LIMIT 1").fetchone():
             for n in DEFAULT_STATUSES:
                 self.lookup_id("status", n)
@@ -251,32 +265,45 @@ class InventoryDB:
         return 0
 
     # folders -------------------------------------------------------------
-    # One shared folder tree. Folders can be nested, and each can hold assets and
-    # people. Every asset / person sits in at most one folder.
-    def folders(self) -> list[dict]:
+    # Two separate folder trees: asset folders (kind 'asset', shown on the Assets tab)
+    # and people folders (kind 'person', shown on the People tab). Folders can be nested;
+    # a subfolder is always the same kind as its parent. Every asset / person sits in at
+    # most one folder of its own kind.
+    def folders(self, kind: str | None = None) -> list[dict]:
+        if kind:
+            _check_kind(kind)
+            return [dict(r) for r in self.conn.execute(
+                "SELECT id, name, parent_id, kind FROM folders WHERE kind=? ORDER BY name COLLATE NOCASE", (kind,))]
         return [dict(r) for r in self.conn.execute(
-            "SELECT id, name, parent_id FROM folders ORDER BY name COLLATE NOCASE")]
+            "SELECT id, name, parent_id, kind FROM folders ORDER BY name COLLATE NOCASE")]
 
     def get_folder(self, fid) -> dict | None:
-        r = self.conn.execute("SELECT id, name, parent_id FROM folders WHERE id=?", (fid,)).fetchone()
+        r = self.conn.execute("SELECT id, name, parent_id, kind FROM folders WHERE id=?", (fid,)).fetchone()
         return dict(r) if r else None
 
-    def _check_folder_name(self, name: str, parent_id, exclude_id=None) -> str:
+    def _check_folder_name(self, name: str, parent_id, kind: str, exclude_id=None) -> str:
         name = " ".join((name or "").replace("/", "-").split())
         if not name:
             raise ValueError("Folder name cannot be empty.")
-        r = self.conn.execute("SELECT id FROM folders WHERE name=? COLLATE NOCASE AND parent_id IS ?",
-                              (name, parent_id)).fetchone()
+        r = self.conn.execute("SELECT id FROM folders WHERE name=? COLLATE NOCASE AND parent_id IS ? AND kind=?",
+                              (name, parent_id, kind)).fetchone()
         if r and r[0] != exclude_id:
             raise ValueError(f'A folder named "{name}" already exists there.')
         return name
 
-    def create_folder(self, name: str, parent_id=None, commit=True) -> int:
+    def create_folder(self, name: str, parent_id=None, kind: str | None = None, commit=True) -> int:
+        """New folder. A subfolder takes its parent's kind; a top-level folder is 'asset' unless kind says."""
         parent_id = int(parent_id) if parent_id else None
-        if parent_id and not self.get_folder(parent_id):
-            raise ValueError("Parent folder not found.")
-        name = self._check_folder_name(name, parent_id)
-        cur = self.conn.execute("INSERT INTO folders(name, parent_id) VALUES (?, ?)", (name, parent_id))
+        if parent_id:
+            parent = self.get_folder(parent_id)
+            if not parent:
+                raise ValueError("Parent folder not found.")
+            if kind and kind != parent["kind"]:
+                raise ValueError(f"That folder is for {_kind_noun(parent['kind'])}, not {_kind_noun(kind)}.")
+            kind = parent["kind"]
+        kind = _check_kind(kind or "asset")
+        name = self._check_folder_name(name, parent_id, kind)
+        cur = self.conn.execute("INSERT INTO folders(name, parent_id, kind) VALUES (?, ?, ?)", (name, parent_id, kind))
         if commit:
             self.conn.commit()
         return cur.lastrowid
@@ -285,7 +312,7 @@ class InventoryDB:
         f = self.get_folder(fid)
         if not f:
             raise ValueError("Folder not found.")
-        name = self._check_folder_name(name, f["parent_id"], exclude_id=f["id"])
+        name = self._check_folder_name(name, f["parent_id"], f["kind"], exclude_id=f["id"])
         self.conn.execute("UPDATE folders SET name=? WHERE id=?", (name, f["id"]))
         self.conn.commit()
 
@@ -306,9 +333,16 @@ class InventoryDB:
         if not f:
             raise ValueError("Folder not found.")
         new_parent_id = int(new_parent_id) if new_parent_id else None
+        if new_parent_id:
+            parent = self.get_folder(new_parent_id)
+            if not parent:
+                raise ValueError("Folder not found.")
+            if parent["kind"] != f["kind"]:
+                raise ValueError(f"A folder of {_kind_noun(f['kind'])} can't go inside a folder of "
+                                 f"{_kind_noun(parent['kind'])}.")
         if new_parent_id in self.folder_descendants(fid):
             raise ValueError("A folder cannot be moved inside itself.")
-        self._check_folder_name(f["name"], new_parent_id, exclude_id=f["id"])
+        self._check_folder_name(f["name"], new_parent_id, f["kind"], exclude_id=f["id"])
         self.conn.execute("UPDATE folders SET parent_id=? WHERE id=?", (new_parent_id, f["id"]))
         self.conn.commit()
 
@@ -322,6 +356,48 @@ class InventoryDB:
             self.conn.execute("DELETE FROM folders WHERE id=?", (i,))
         self.conn.commit()
 
+    def _split_folders_by_kind(self):
+        """One-time upgrade from the shared folder tree to separate asset and people trees.
+
+        A folder whose contents (including subfolders) are only assets becomes an asset folder,
+        only people a people folder. One holding both is split: it stays an asset folder and a
+        people folder with the same name is made for its people. Empty folders go to both tabs.
+        """
+        folders = [dict(r) for r in self.conn.execute("SELECT id, name, parent_id FROM folders")]
+        if not folders:
+            return
+        children: dict = {}
+        for f in folders:
+            children.setdefault(f["parent_id"], []).append(f)
+        direct = {(r[0], r[1]) for r in self.conn.execute("SELECT DISTINCT folder_id, kind FROM folder_items")}
+        has: dict = {}
+
+        def holds(fid, kind):
+            key = (fid, kind)
+            if key not in has:
+                has[key] = (fid, kind) in direct or any(holds(c["id"], kind) for c in children.get(fid, []))
+            return has[key]
+
+        person_id: dict = {}           # original folder id -> id of its people folder
+        todo = list(children.get(None, []))
+        while todo:
+            f = todo.pop(0)
+            fid = f["id"]
+            empty = not holds(fid, "asset") and not holds(fid, "person")
+            want_asset = holds(fid, "asset") or empty
+            want_person = holds(fid, "person") or empty
+            parent = person_id.get(f["parent_id"]) if f["parent_id"] else None
+            if want_asset and want_person:
+                person_id[fid] = self.conn.execute(
+                    "INSERT INTO folders(name, parent_id, kind) VALUES (?, ?, 'person')", (f["name"], parent)).lastrowid
+                self.conn.execute("UPDATE folder_items SET folder_id=? WHERE folder_id=? AND kind='person'",
+                                  (person_id[fid], fid))
+            elif want_person:
+                person_id[fid] = fid
+                self.conn.execute("UPDATE folders SET kind='person', parent_id=? WHERE id=?", (parent, fid))
+            todo.extend(children.get(fid, []))
+        self.conn.commit()
+
     def folder_path(self, fid, _cache=None) -> str:
         names = []
         seen = set()
@@ -332,30 +408,35 @@ class InventoryDB:
             fid = cache[fid]["parent_id"]
         return "/".join(reversed(names))
 
-    def folder_paths(self) -> dict:
+    def folder_paths(self, kind: str | None = None) -> dict:
         cache = {f["id"]: f for f in self.folders()}
-        return {fid: self.folder_path(fid, cache) for fid in cache}
+        return {fid: self.folder_path(fid, cache) for fid, f in cache.items() if not kind or f["kind"] == kind}
 
-    def folder_by_path(self, path: str, create=True):
-        """Find (or create) a folder from a path such as "Shows/Sister Act"."""
+    def folder_by_path(self, path: str, kind: str = "asset", create=True):
+        """Find (or create) a folder of this kind from a path such as "Shows/Sister Act"."""
+        kind = _check_kind(kind)
         parent = None
         for part in [p.strip() for p in (path or "").replace("\\", "/").split("/") if p.strip()]:
-            r = self.conn.execute("SELECT id FROM folders WHERE name=? COLLATE NOCASE AND parent_id IS ?",
-                                  (part, parent)).fetchone()
+            r = self.conn.execute("SELECT id FROM folders WHERE name=? COLLATE NOCASE AND parent_id IS ? AND kind=?",
+                                  (part, parent, kind)).fetchone()
             if r:
                 parent = r[0]
             elif create:
-                parent = self.create_folder(part, parent, commit=False)
+                parent = self.create_folder(part, parent, kind=kind, commit=False)
             else:
                 return None
         return parent
 
     def set_folder(self, kind: str, ids, folder_id, commit=True):
         """Put items (kind 'asset' or 'person') in folder_id; None removes them from any folder."""
-        if kind not in ("asset", "person"):
-            raise ValueError("kind must be 'asset' or 'person'")
-        if folder_id and not self.get_folder(folder_id):
-            raise ValueError("Folder not found.")
+        _check_kind(kind)
+        if folder_id:
+            f = self.get_folder(folder_id)
+            if not f:
+                raise ValueError("Folder not found.")
+            if f["kind"] != kind:
+                raise ValueError(f"“{f['name']}” is a folder for {_kind_noun(f['kind'])}, "
+                                 f"so {_kind_noun(kind)} can't go in it.")
         for i in ids:
             if folder_id:
                 self.conn.execute("INSERT OR REPLACE INTO folder_items(kind, item_id, folder_id) VALUES (?,?,?)",
@@ -737,7 +818,7 @@ class InventoryDB:
                     added += 1
                 if folder_col is not None:
                     path = (raw.get(folder_col) or "").strip()
-                    self.set_folder("asset", [aid], self.folder_by_path(path) if path else None, commit=False)
+                    self.set_folder("asset", [aid], self.folder_by_path(path, "asset") if path else None, commit=False)
                 a = self.get_asset(aid)
                 if is_true(a["ISCHECKEDOUT"]):
                     has_open = self.conn.execute("SELECT 1 FROM checkouts WHERE ASSETID=? AND CHECKINDATE=''",
@@ -828,7 +909,7 @@ class InventoryDB:
             try:
                 pid = self.save_person(rec, commit=False)
                 if folder_path is not None:
-                    self.set_folder("person", [pid], self.folder_by_path(folder_path) if folder_path else None,
+                    self.set_folder("person", [pid], self.folder_by_path(folder_path, "person") if folder_path else None,
                                     commit=False)
                 if existing:
                     updated += 1

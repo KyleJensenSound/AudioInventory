@@ -365,13 +365,15 @@ function renderTable(wrap, cols, rows, o) {
 function paintSel(wrap, rows, o) { $$("tbody tr", wrap).forEach(tr => tr.classList.toggle("sel", o.sel.has(rows[+tr.dataset.i][o.key]))); }
 
 // ------------------------------------------------------------------ folders
-function folderChildren() { const ch = {}; for (const f of META.folders) (ch[f.parent_id ?? "root"] ||= []).push(f);
+// asset folders show only on the Assets tab and people folders only on the People tab
+const foldersOf = kind => META.folders.filter(f => f.kind === kind);
+function folderChildren(kind) { const ch = {}; for (const f of foldersOf(kind)) (ch[f.parent_id ?? "root"] ||= []).push(f);
   for (const k in ch) ch[k].sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: "base"})); return ch; }
 function folderTotal(fid, kind, ch) { return (META.folder_counts[kind][String(fid)] || 0) + (ch[fid] || []).reduce((n, c) => n + folderTotal(c.id, kind, ch), 0); }
 const folderPath = id => (META.folders.find(f => f.id === id) || {}).path || "";
 
 function renderFolders(box, kind) {
-  const ch = folderChildren(), selKey = kind === "asset" ? "aFolder" : "pFolder", noun = kind === "asset" ? "assets" : "people";
+  const ch = folderChildren(kind), selKey = kind === "asset" ? "aFolder" : "pFolder", noun = kind === "asset" ? "assets" : "people";
   const sel = state[selKey];
   const node = (key, label, depth, opts = {}) => {
     const n = el("div", {class: `fnode${sel === key ? " sel" : ""}${opts.special ? " special" : ""}`, style: `padding-left:${8 + depth * 16}px`, "data-key": key ?? "all"},
@@ -412,10 +414,11 @@ function renderFolders(box, kind) {
     el("div", {class: "muted small"}, `Drag ${noun} onto a folder to file them; drag a folder onto another to nest it.`));
 }
 async function reloadMeta() { META = await api("/api/meta"); VERSION = META.version; $("#footer").textContent = META.footer; fillFilters(); }
-async function newFolder(parent, kind) {
-  const name = await promptBox("New folder", parent ? `Folder name inside “${folderPath(parent)}”:` : "Folder name:"); if (!name) return null;
-  return guard(async () => { const r = await api("/api/folders", {method: "POST", json: {name, parent_id: parent}});
-    await reloadMeta(); if (kind) { state[kind === "asset" ? "aFolder" : "pFolder"] = r.id; await refreshAll(); } return r.id; });
+async function newFolder(parent, kind, select = true) {
+  const name = await promptBox(kind === "person" ? "New people folder" : "New asset folder",
+    parent ? `Folder name inside “${folderPath(parent)}”:` : "Folder name:"); if (!name) return null;
+  return guard(async () => { const r = await api("/api/folders", {method: "POST", json: {name, parent_id: parent, kind}});
+    await reloadMeta(); if (select) { state[kind === "asset" ? "aFolder" : "pFolder"] = r.id; await refreshAll(); } return r.id; });
 }
 async function renameFolder(id) {
   const f = META.folders.find(f => f.id === id); const name = await promptBox("Rename folder", "New name:", f.name);
@@ -425,7 +428,8 @@ async function moveFolder(id, parent) { guard(async () => { await api(`/api/fold
 async function deleteFolder(id) {
   await guard(async () => { const s = await api(`/api/folders/${id}`);
     const sub = s.subfolders ? ` and its ${s.subfolders} subfolder(s)` : "";
-    if (!await confirmBox("Delete folder", `Delete “${s.path}”${sub}?\n\nThe ${s.assets} asset(s) and ${s.people} person/people inside are NOT deleted; they just won't be in a folder any more.`, "Delete", true)) return;
+    const inside = s.kind === "person" ? `${s.people} person/people` : `${s.assets} asset(s)`;
+    if (!await confirmBox("Delete folder", `Delete “${s.path}”${sub}?\n\nThe ${inside} inside are NOT deleted; they just won't be in a folder any more.`, "Delete", true)) return;
     await api(`/api/folders/${id}`, {method: "DELETE"}); if (state.aFolder === id) state.aFolder = null; if (state.pFolder === id) state.pFolder = null; await refreshAll(); });
 }
 async function fileItems(kind, ids, folder) {
@@ -433,21 +437,21 @@ async function fileItems(kind, ids, folder) {
   await guard(async () => { await api(`/api/${kind}/folder`, {method: "POST", json: {ids, folder_id: folder}});
     setStatus(`Moved ${ids.length} ${kind === "asset" ? "asset(s)" : "person/people"} to ${folder ? "“" + folderPath(folder) + "”" : "no folder"}`); await refreshAll(); });
 }
-function folderSelect(current) {
+function folderSelect(kind, current) {
   const s = el("select", {style: "width:100%"}, el("option", {value: ""}, "(no folder)"));
-  for (const f of [...META.folders].sort((a, b) => a.path.localeCompare(b.path))) s.append(el("option", {value: f.id, selected: f.id === current}, f.path));
+  for (const f of foldersOf(kind).sort((a, b) => a.path.localeCompare(b.path))) s.append(el("option", {value: f.id, selected: f.id === current}, f.path));
   return s;
 }
-async function pickFolder(count, noun, current) {
+async function pickFolder(kind, count, noun, current) {
   let chosen = current ?? "none";
   const list = el("div", {class: "pick", style: "min-width:360px"});
   const draw = () => { list.replaceChildren(el("div", {class: chosen === "none" ? "sel" : "", onclick: () => { chosen = "none"; draw(); }, ondblclick: () => ok.click()}, "(no folder: remove from folder)"));
-    for (const f of [...META.folders].sort((a, b) => a.path.localeCompare(b.path)))
+    for (const f of foldersOf(kind).sort((a, b) => a.path.localeCompare(b.path)))
       list.append(el("div", {class: chosen === f.id ? "sel" : "", style: `padding-left:${10 + (f.path.split("/").length - 1) * 16}px`, onclick: () => { chosen = f.id; draw(); }, ondblclick: () => ok.click()}, f.name)); };
   draw();
   const ok = el("button", {hidden: true});
   const p = modal(`Move ${count} ${noun} to folder`, list, [{label: "Cancel", value: undefined}, {label: "Move", primary: true, action: () => ({folder: chosen === "none" ? null : chosen})}],
-    {left: el("button", {onclick: async () => { const id = await newFolder(typeof chosen === "number" ? chosen : null); if (id) { chosen = id; draw(); } }}, "New folder…")});
+    {left: el("button", {onclick: async () => { const id = await newFolder(typeof chosen === "number" ? chosen : null, kind, false); if (id) { chosen = id; draw(); } }}, "New folder…")});
   ok.onclick = () => list.closest(".modal").querySelector("button.primary").click();
   return p;
 }
@@ -494,7 +498,7 @@ const truthy = v => ["true", "yes", "1", "y", "t"].includes(String(v ?? "").trim
 
 async function assetDialog(rec, isNew, folderId) {
   const inputs = {}, pages = [], tabs = el("div", {class: "subtabs"});
-  const folder = folderSelect(folderId);
+  const folder = folderSelect("asset", folderId);
   ASSET_FORM.forEach(([tab, fields], ti) => {
     const page = el("div", {class: "form", style: ti ? "display:none" : ""});
     for (const [col, label, kind] of fields) {
@@ -542,8 +546,8 @@ async function deleteAssets() {
 }
 async function moveAssets() {
   if (!needSel(state.aSel)) return;
-  const first = state.aRows.find(r => state.aSel.has(r.ASSETID)); const cur = META.folders.find(f => f.path === (first && first.FOLDER));
-  const r = await pickFolder(state.aSel.size, "asset(s)", cur ? cur.id : null); if (r) fileItems("asset", [...state.aSel], r.folder);
+  const first = state.aRows.find(r => state.aSel.has(r.ASSETID)); const cur = foldersOf("asset").find(f => f.path === (first && first.FOLDER));
+  const r = await pickFolder("asset", state.aSel.size, "asset(s)", cur ? cur.id : null); if (r) fileItems("asset", [...state.aSel], r.folder);
 }
 async function bulkEdit() {
   if (!needSel(state.aSel)) return;
@@ -584,7 +588,7 @@ async function personDialog(p, folderId) {
     ["PHONE", "Phone"], ["DEPARTMENT", "Department"], ["NOTES", "Notes"]];
   const inputs = {}, form = el("div", {class: "form"});
   F.forEach(([c, l], i) => { inputs[c] = el("input", {value: p[c] ?? "", autofocus: i === 0}); form.append(el("label", {}, l), inputs[c]); });
-  const folder = folderSelect(folderId); form.append(el("label", {}, "Folder"), folder);
+  const folder = folderSelect("person", folderId); form.append(el("label", {}, "Folder"), folder);
   return modal(p.PERSONNEL_ID ? "Edit person" : "New person", [form, el("div", {class: "muted small"}, "Leave the barcode blank to assign one automatically (PSN#######).")],
     [{label: "Cancel"}, {label: "Save", primary: true, action: async () => {
       const rec = {}; for (const [k, w] of Object.entries(inputs)) rec[k] = w.value;
@@ -1034,7 +1038,7 @@ const ACTIONS = {
   "export-people": () => download("/api/export/people?" + qs({folder_col: folderCol()})),
   "export-history": () => download("/api/export/history"), backup: () => download("/api/backup"),
   "new-asset": () => newAsset(), "print-selected": () => assetLabels(), find: () => { showTab("assets"); $("#a-q").focus(); },
-  "new-folder": () => newFolder(null, state.tab === "people" ? "person" : "asset"), "move-selected": () => moveAssets(),
+  "new-folder": () => { if (state.tab !== "people") showTab("assets"); newFolder(null, state.tab === "people" ? "person" : "asset"); }, "move-selected": () => moveAssets(),
   "dup-selected": () => duplicateAsset(), "bulk-selected": () => bulkEdit(), lists: () => editLists(),
   about: () => alertBox("About", `Audio Inventory\n${META.app_version}\n${META.copyright}\n\nDatabase on the server: ${META.database}\n${META.asset_count} assets, ${META.people_count} people.`),
 };
@@ -1043,7 +1047,7 @@ const A_ACT = {new: newAsset, edit: () => needSel(state.aSel) && editAsset([...s
   unfile: () => needSel(state.aSel) && fileItems("asset", [...state.aSel], null), bulk: bulkEdit, labels: assetLabels, checkout: checkoutSelected, checkin: checkinSelected};
 const P_ACT = {new: async () => { if (await personDialog({}, typeof state.pFolder === "number" ? state.pFolder : null)) refreshAll(); },
   edit: () => needSel(state.pSel, "people") && editPerson([...state.pSel][0]), delete: deletePeople,
-  move: async () => { if (!needSel(state.pSel, "people")) return; const r = await pickFolder(state.pSel.size, "person/people", null); if (r) fileItems("person", [...state.pSel], r.folder); },
+  move: async () => { if (!needSel(state.pSel, "people")) return; const r = await pickFolder("person", state.pSel.size, "person/people", null); if (r) fileItems("person", [...state.pSel], r.folder); },
   unfile: () => needSel(state.pSel, "people") && fileItems("person", [...state.pSel], null),
   labels: () => needSel(state.pSel, "people") && labelDialog("person", [...state.pSel])};
 

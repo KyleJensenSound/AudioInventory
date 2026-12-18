@@ -99,8 +99,10 @@ an Apple Developer ID (99 USD/year) plus notarization.
 
 ### Folders
 
-The **Assets** and **People** tabs both have a folder list on the left, and both tabs show the same
-folders. So one folder, for example *Shows / 01 Sister Act*, can hold a show's gear and its crew.
+The **Assets** and **People** tabs both have a folder list on the left, and each tab has its own
+folders: asset folders appear only on the Assets tab, and people folders only on the People tab.
+Folders on the two tabs can share a name, so *Shows / 01 Sister Act* can exist on both tabs, one
+holding the show's gear and the other its crew.
 
 * **Create** a folder with **New folder**. Select a folder and choose **Subfolder** to put a folder
   inside it. You can nest folders as deep as you like.
@@ -114,6 +116,11 @@ folders. So one folder, for example *Shows / 01 Sister Act*, can hold a show's g
   everything in the list, then print labels or check it all out at once.
 * **Delete** a folder and the items inside it are kept; they just become *Not in a folder*.
 * Each asset or person is in at most one folder.
+
+Databases from earlier versions, when both tabs shared one set of folders, are converted the first
+time this version opens them. A folder that held only assets becomes an asset folder, and one that
+held only people becomes a people folder. A folder that held both is split into an asset folder and
+a people folder with the same name. Empty folders appear on both tabs; delete any you don't need.
 
 **CSV and folders:** exports add a `FOLDER` column after the standard columns, holding a path such
 as `Shows/01 Sister Act`. Importing a file with that column puts items back into those folders and

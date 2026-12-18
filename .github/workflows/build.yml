@@ -159,6 +159,9 @@ jobs:
     # Built on Ubuntu 22.04 (an older system) so the app also runs on newer ones: Ubuntu 22.04+,
     # Debian 12+, Linux Mint 21+ and Arch
     container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Install build tools
         run: |
@@ -173,9 +176,9 @@ jobs:
         run: |
           DEBIAN_FRONTEND=noninteractive apt-get -qq install -y ./dist/audioinventory_*_${{ matrix.arch }}.deb >/dev/null
           export HOME=$(mktemp -d)
-          audioinventory --serve --port 8099 --no-https & sleep 5
+          audioinventory --serve --port 8099 --no-https & server=$!; sleep 5
           curl -fsS -o /dev/null http://127.0.0.1:8099/ && echo "web server answers"
-          kill %1
+          kill "$server"
           set +e; timeout 10 xvfb-run -a audioinventory; code=$?; set -e
           [ "$code" = 124 ] || { echo "::error::the window app exited early (code $code)"; exit 1; }
           echo "window app runs"
@@ -197,6 +200,9 @@ jobs:
     needs: linux
     runs-on: ubuntu-latest
     container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -221,9 +227,9 @@ jobs:
           pacman -U --noconfirm dist/*.pkg.tar.zst
           pacman -Qi audioinventory | head -12
           export HOME=$(mktemp -d)
-          audioinventory --serve --port 8099 --no-https & sleep 5
+          audioinventory --serve --port 8099 --no-https & server=$!; sleep 5
           curl -fsS -o /dev/null http://127.0.0.1:8099/ && echo "web server answers"
-          kill %1
+          kill "$server"
           set +e; timeout 10 xvfb-run -a audioinventory; code=$?; set -e
           [ "$code" = 124 ] || { echo "::error::the window app exited early (code $code)"; exit 1; }
           echo "window app runs"

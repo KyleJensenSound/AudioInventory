@@ -38,6 +38,34 @@ Python is not needed when you use the installers.
 * appears in *Settings > Apps* for uninstalling. Uninstalling removes the program and its firewall
   rule but **keeps your database and settings** (in `%APPDATA%\AudioInventory`).
 
+## Updates
+
+Audio Inventory checks this GitHub repository for new versions. When one is available it shows
+what's new and offers **Update now**, **Remind me later** or **Skip this version**. **Update now**
+downloads the installer for your computer, backs up your database, closes the program, installs the
+update and starts the program again.
+
+Choose how it works under **Help → Update settings…**:
+
+* **Check for new versions:** every time the program starts, every 30 days (the default), or never.
+  **Help → Check for updates…** checks right away whatever this is set to.
+* **Install automatically:** new versions download in the background and install the next time the
+  program starts, without asking. The status bar says when one is waiting.
+
+Details:
+
+* Before every update the database is copied to the `backups` folder next to the settings
+  (`%APPDATA%\AudioInventory\backups` on Windows, `~/Library/Application Support/AudioInventory/backups`
+  on a Mac).
+* **Windows:** the installer shows its progress and may ask for administrator permission if the
+  program was installed for all users. **Mac:** the new app replaces the old one where it is, usually
+  in Applications. If the program can't write there, the new disk image opens instead; drag the app
+  onto Applications and choose *Replace*.
+* Downloads come only from this repository's releases and are checked against the file sizes and
+  checksums GitHub lists for them.
+* Run from the Python source files, the program can check for updates but not install them: it
+  offers the release page instead.
+
 ## Running it from the source code (developers)
 
 Python 3 is needed (from https://www.python.org/downloads/; on Windows tick *"Add python.exe to
@@ -63,6 +91,11 @@ To publish a new version:
 1. Change `__version__` in `inventory/__init__.py` (for example to `1.2.0`) and push the change.
 2. Either push a matching tag (`git tag v1.2.0` then `git push origin v1.2.0`), or on GitHub open
    **Actions > Build installers > Run workflow**.
+
+To test the build without publishing anything, untick *Publish the installers as a release* in the
+**Run workflow** box. The installers are then only kept as the run's artifacts.
+
+Once a release is published, copies of the program that check for updates will find it and offer it.
 
 The release is named after the version (`v1.2.0`). Running the workflow again for the same version
 replaces that release's installers. The tag must match `__version__`, or the release step stops.

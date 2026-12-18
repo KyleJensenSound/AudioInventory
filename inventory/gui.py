@@ -14,6 +14,7 @@ from tkinter import font as tkfont
 from . import db as dbm
 from . import labels as lab
 from . import printing
+from . import updater
 from .config import app_data_dir, load_config, save_config
 from .db import InventoryDB, is_true, is_overdue, short_date, person_display
 
@@ -1893,6 +1894,7 @@ class App(tk.Tk):
         self.after(2000, self._poll_changes)
         if self.cfg.get("web_autostart"):
             self.after(300, lambda: self.start_web(quiet=True))
+        self.after(1500, self._startup_updates)
 
     def _set_icon(self):
         from . import appicon
@@ -1981,6 +1983,9 @@ class App(tk.Tk):
         a.add_command(label="Edit lists (types, locations, statuses)…", command=self.edit_lists)
         m.add_cascade(label="Inventory", menu=a)
         h = tk.Menu(m, tearoff=0)
+        h.add_command(label="Check for updates…", command=lambda: self.check_updates(manual=True))
+        h.add_command(label="Update settings…", command=lambda: UpdateSettingsDialog(self).show())
+        h.add_separator()
         h.add_command(label="About", command=lambda: messagebox.showinfo(
             APP_NAME, f"{APP_NAME}\n{VERSION_TEXT}\n{COPYRIGHT}\n\nDatabase:\n{self.db.path}\n\n{self.db.asset_count()} assets, "
                       f"{len(self.db.all_people())} people."))
@@ -2139,6 +2144,117 @@ class App(tk.Tk):
         ListsDialog(self, self.db).show()
         self.refresh_all()
 
+    # updates --------------------------------------------------------------
+    def _startup_updates(self):
+        was = self.cfg.pop("update_installed_from", None)
+        if was and updater.is_newer(updater.__version__, was):
+            self.status(f"Updated from version {was} to {updater.__version__}.")
+        if not updater.pending(self.cfg):
+            updater.clean_downloads()
+        save_config(self.cfg)
+        if updater.check_due(self.cfg):
+            self.check_updates(manual=False)
+
+    def run_in_background(self, work, done):
+        """Run work() on another thread; then call done(result, error) back on the window's thread."""
+        import queue
+        import threading
+        q: queue.Queue = queue.Queue()
+
+        def worker():
+            try:
+                q.put((work(), None))
+            except Exception as e:                               # noqa: BLE001
+                q.put((None, e))
+        threading.Thread(target=worker, daemon=True).start()
+
+        def poll():
+            try:
+                result, error = q.get_nowait()
+            except queue.Empty:
+                self.after(150, poll)
+                return
+            done(result, error)
+        self.after(150, poll)
+
+    def check_updates(self, manual=False):
+        """Ask GitHub for a newer version. manual: the user asked, so say what happened either way."""
+        if manual:
+            self.status("Checking for updates…")
+
+        def done(rel, error):
+            save_config(self.cfg)                                # remembers when we last checked
+            if error:
+                if manual:
+                    self.status("")
+                    messagebox.showerror("Check for updates", str(error), parent=self)
+                return
+            if not rel:
+                if manual:
+                    self.status("")
+                    messagebox.showinfo("Check for updates",
+                                        f"You have the latest version ({updater.__version__}).", parent=self)
+                return
+            if not manual and rel["version"] == self.cfg.get("update_skip"):
+                return
+            if not manual and self.cfg.get("auto_update") and updater.can_install() and rel.get("asset"):
+                self._download_for_next_launch(rel)
+                return
+            if manual:
+                self.status("")
+            UpdateDialog(self, rel).show()
+        self.run_in_background(lambda: updater.check(self.cfg), done)
+
+    def _download_for_next_launch(self, rel):
+        """Automatic updates: fetch the installer quietly; it is installed when the app next starts."""
+        p = updater.pending(self.cfg)
+        if p and p["version"] == rel["version"]:
+            return
+
+        def done(path, error):
+            if error:
+                return                                           # try again at the next check
+            updater.set_pending(self.cfg, rel["version"], path)
+            save_config(self.cfg)
+            self.status(f"Version {rel['version']} is downloaded and will be installed the next time "
+                        f"{APP_NAME} starts.")
+        self.run_in_background(lambda: updater.download(rel), done)
+
+    def install_update(self, rel):
+        """Download (with a progress window), back up the database, start the installer and quit."""
+        dlg = DownloadDialog(self, rel["version"])
+
+        def done(path, error):
+            dlg.destroy()
+            if error:
+                messagebox.showerror("Update", str(error), parent=self)
+                return
+            try:
+                backup = updater.backup_database(self.db.path, rel["version"])
+            except Exception as e:                               # noqa: BLE001
+                if not messagebox.askyesno("Update", f"The database couldn't be backed up first ({e}).\n\n"
+                                                     f"Install the update anyway?", parent=self, icon="warning"):
+                    return
+                backup = None
+            self.cfg.pop("update_pending", None)
+            self.cfg["update_installed_from"] = updater.__version__
+            save_config(self.cfg)
+            try:
+                how = updater.start_install(path)
+            except Exception as e:                               # noqa: BLE001
+                self.cfg.pop("update_installed_from", None)
+                save_config(self.cfg)
+                messagebox.showerror("Update", f"The installer couldn't be started ({e}).", parent=self)
+                return
+            if how == "manual":
+                messagebox.showinfo(
+                    "Update", f"{APP_NAME} can't replace itself in its current folder, so the new version's "
+                              f"disk image has been opened.\n\nDrag Audio Inventory onto Applications, choose "
+                              f"Replace, and open it again." + (f"\n\nYour database was backed up to:\n{backup}"
+                                                                if backup else ""), parent=self)
+            self.quit_app()
+        self.run_in_background(lambda: updater.download(rel, dlg.progress_threadsafe), done)
+
     def quit_app(self):
         try:
             self.stop_web()
@@ -2148,6 +2264,147 @@ class App(tk.Tk):
             self.db.close()
         finally:
             self.destroy()
+
+
+class UpdateDialog(Dialog):
+    """"A new version is available": update now, remind me later, or skip this version."""
+
+    def __init__(self, app: "App", rel: dict):
+        super().__init__(app, "Update available")
+        self.app, self.rel = app, rel
+        f = ttk.Frame(self, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=f"{APP_NAME} {rel['version']} is available.", font=(UI_FONT, 12, "bold")).pack(anchor="w")
+        ttk.Label(f, text=f"You have version {updater.__version__}.").pack(anchor="w", pady=(2, 8))
+        if rel.get("notes"):
+            ttk.Label(f, text="What's new:").pack(anchor="w")
+            notes = tk.Text(f, width=72, height=10, wrap="word", font="TkDefaultFont", relief="solid", borderwidth=1)
+            notes.insert("1.0", rel["notes"])
+            notes.configure(state="disabled")
+            notes.pack(fill="both", expand=True, pady=(2, 8))
+        installable = updater.can_install() and rel.get("asset")
+        if installable:
+            ttk.Label(f, text=f"{APP_NAME} will close while the update installs, then start again. "
+                              f"Your database is backed up first.", wraplength=520, foreground="#555").pack(anchor="w")
+            self.auto = tk.BooleanVar(value=bool(app.cfg.get("auto_update")))
+            ttk.Checkbutton(f, text="Install future updates automatically (the next time the program starts)",
+                            variable=self.auto).pack(anchor="w", pady=(8, 0))
+        else:
+            self.auto = None
+            why = ("This copy runs from the Python source files, so it can't update itself."
+                   if not updater.FROZEN else "This release has no installer for this computer.")
+            ttk.Label(f, text=f"{why} Download the new version from the release page.",
+                      wraplength=520, foreground="#555").pack(anchor="w")
+        b = ttk.Frame(f)
+        b.pack(fill="x", pady=(14, 0))
+        if installable:
+            ttk.Button(b, text="Update now", command=self.update_now, default="active").pack(side="right")
+        else:
+            ttk.Button(b, text="Open release page", default="active",
+                       command=lambda: (__import__("webbrowser").open(rel["page"]), self.later())).pack(side="right")
+        ttk.Button(b, text="Remind me later", command=self.later).pack(side="right", padx=6)
+        ttk.Button(b, text="Skip this version", command=self.skip).pack(side="right")
+        ttk.Button(b, text="Update settings…", command=lambda: UpdateSettingsDialog(self).show()).pack(side="left")
+        self.protocol("WM_DELETE_WINDOW", self.later)
+
+    def _save_auto(self):
+        if self.auto is not None:
+            self.app.cfg["auto_update"] = bool(self.auto.get())
+        save_config(self.app.cfg)
+
+    def later(self):
+        self._save_auto()
+        self.destroy()
+
+    def skip(self):
+        self.app.cfg["update_skip"] = self.rel["version"]
+        self._save_auto()
+        self.destroy()
+
+    def update_now(self):
+        self._save_auto()
+        self.destroy()
+        self.app.install_update(self.rel)
+
+
+class DownloadDialog(tk.Toplevel):
+    """Progress bar while an update downloads."""
+
+    def __init__(self, app: "App", version: str):
+        super().__init__(app)
+        self.title("Downloading update")
+        self.transient(app)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", lambda: None)          # finishes or fails by itself
+        f = ttk.Frame(self, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=f"Downloading {APP_NAME} {version}…").pack(anchor="w")
+        self.bar = ttk.Progressbar(f, length=360, mode="determinate", maximum=100)
+        self.bar.pack(pady=8)
+        self.text = ttk.Label(f, text="")
+        self.text.pack(anchor="w")
+        self._latest = (0, 0)
+        self.after(100, self._paint)
+
+    def progress_threadsafe(self, done, total):
+        self._latest = (done, total)                          # read by _paint on the window's thread
+
+    def _paint(self):
+        if not self.winfo_exists():
+            return
+        done, total = self._latest
+        if total:
+            self.bar["value"] = 100 * done / total
+            self.text.configure(text=f"{done / 1048576:.1f} of {total / 1048576:.1f} MB")
+        self.after(150, self._paint)
+
+
+class UpdateSettingsDialog(Dialog):
+    """How often to check for updates, and whether to install them automatically."""
+
+    def __init__(self, master):
+        super().__init__(master, "Update settings")
+        self.app = master if isinstance(master, App) else master.app
+        cfg = self.app.cfg
+        f = ttk.Frame(self, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Check for new versions:", font=(UI_FONT, 10, "bold")).pack(anchor="w")
+        self.freq = tk.StringVar(value=updater.frequency(cfg))
+        for key in ("launch", "30days", "never"):
+            ttk.Radiobutton(f, text=updater.FREQUENCIES[key], value=key, variable=self.freq).pack(anchor="w", pady=1)
+        self.auto = tk.BooleanVar(value=bool(cfg.get("auto_update")))
+        auto = ttk.Checkbutton(f, text="Download new versions automatically and install them the next time the "
+                                       "program starts (without asking)", variable=self.auto)
+        auto.pack(anchor="w", pady=(12, 0))
+        if not updater.can_install():
+            auto.state(["disabled"])
+            ttk.Label(f, text="(Automatic installing works in the installed app on Windows and Mac.)",
+                      foreground="#666").pack(anchor="w")
+        last = cfg.get("update_last_check")
+        when = datetime.fromtimestamp(float(last)).strftime("%Y-%m-%d %H:%M") if last else "never"
+        ttk.Label(f, text=f"You have version {updater.__version__}. Last checked: {when}.",
+                  foreground="#555").pack(anchor="w", pady=(12, 0))
+        b = ttk.Frame(f)
+        b.pack(fill="x", pady=(14, 0))
+        ttk.Button(b, text="OK", command=self.ok, default="active").pack(side="right")
+        ttk.Button(b, text="Cancel", command=self.destroy).pack(side="right", padx=6)
+        ttk.Button(b, text="Check now", command=self.check_now).pack(side="left")
+
+    def _save(self):
+        cfg = self.app.cfg
+        cfg["update_check"] = self.freq.get()
+        cfg["auto_update"] = bool(self.auto.get()) and updater.can_install()
+        save_config(cfg)
+
+    def ok(self):
+        self._save()
+        self.result = True
+        self.destroy()
+
+    def check_now(self):
+        self._save()
+        self.destroy()
+        self.app.check_updates(manual=True)
 
 
 class WebServerDialog(Dialog):
@@ -2312,5 +2569,9 @@ def main(argv=None):
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KyleJensenSoundDesign.AudioInventory")
         except Exception:
             pass
+    cfg = load_config()
+    db_path = argv[0] if argv else cfg.get("db_path") or os.path.join(app_data_dir(), "inventory.db")
+    if updater.install_pending_at_launch(cfg, db_path, save_config):
+        return                                  # the installer takes over and starts the new version
     app = App(argv[0] if argv else None)
     app.mainloop()

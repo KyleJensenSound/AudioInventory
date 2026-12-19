@@ -29,6 +29,7 @@ from urllib.parse import urlparse, parse_qs, quote
 
 from .webpage import PAGE
 from . import appicon
+from . import fonts
 from . import mdns
 from . import db as dbm
 from . import labels as lab
@@ -57,6 +58,8 @@ STATIC = {   # public files: the page's icons (no sign-in needed, so they show o
                   {"src": "/icon-256.png", "sizes": "256x256", "type": "image/png"}]}).encode(),
         "application/manifest+json"),
 }
+for _w in fonts.FILES:   # the app's typeface, Lexend, so browsers show the same text as the desktop app
+    STATIC["/fonts/" + fonts.FILES[_w]] = (fonts.data(_w), "font/ttf")
 
 
 def lan_addresses() -> list[str]:

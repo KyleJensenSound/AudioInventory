@@ -8,7 +8,7 @@ pkgrel=1
 pkgdesc="Audio equipment inventory with barcode labels for P-Touch tape, check-out and a web server"
 arch=('x86_64')
 url="https://github.com/KyleJensenSound/AudioInventory"
-license=('MIT')
+license=('MIT' 'OFL-1.1')
 depends=('glibc' 'libx11' 'libxext' 'libxrender' 'libxft' 'libxss' 'fontconfig' 'freetype2')
 optdepends=('cups: printing labels'
             'gsfonts: URW Gothic, the font used when Century Gothic is not installed')
@@ -23,4 +23,5 @@ package() {
     install -Dm644 "$startdir/icon-$s.png" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/audioinventory.png"
   done
   install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$startdir/AudioInventory/_internal/inventory/fonts/OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/OFL-Lexend.txt"
 }

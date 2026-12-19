@@ -1,14 +1,15 @@
 """Label layout and PDF output for Brother P-Touch tape labels.
 
 Each label becomes one PDF page whose height equals the tape width (e.g. 12 mm)
-and whose length fits the content. Fonts are the PDF built-in Helvetica faces,
-so no font files are needed.
+and whose length fits the content. Text is set in Lexend, the app's typeface,
+which is embedded in the PDF so it prints the same everywhere.
 """
 from __future__ import annotations
 
+import zlib
 from dataclasses import dataclass, field, asdict
 
-from . import code128
+from . import code128, fonts
 
 PT_PER_MM = 72.0 / 25.4
 MM_PER_PT = 25.4 / 72.0
@@ -17,28 +18,18 @@ MM_PER_PT = 25.4 / 72.0
 # to the very edge of the tape; these values leave a safe margin.
 TAPE_PRINT_HEIGHT = {6: 3.8, 9: 6.4, 12: 8.5, 18: 14.0, 24: 18.0}
 
-# Helvetica / Helvetica-Bold advance widths (1/1000 em) for ASCII 32..126.
-_HELV = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
-         556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
-         1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
-         667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
-         333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
-         556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584]
-_HELV_B = [278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
-           556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
-           975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
-           667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
-           333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
-           611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584]
+TEXT_FONT = fonts.FAMILY
+
+
+def _metrics(bold: bool) -> fonts.TrueTypeMetrics:
+    return fonts.metrics(700 if bold else 400)
 
 
 def text_width_mm(text: str, size_pt: float, bold: bool = False) -> float:
-    table = _HELV_B if bold else _HELV
-    units = 0
-    for ch in text:
-        o = ord(ch)
-        units += table[o - 32] if 32 <= o <= 126 else 556
-    return units / 1000.0 * size_pt * MM_PER_PT
+    m = _metrics(bold)
+    # Measure what the PDF will actually show: characters outside Windows-1252 print as "?"
+    shown = text.encode("cp1252", "replace").decode("cp1252")
+    return sum(m.width(ch) for ch in shown) / 1000.0 * size_pt * MM_PER_PT
 
 
 @dataclass
@@ -229,6 +220,24 @@ def _page_stream(label: Label) -> bytes:
     return b"\n".join(out)
 
 
+def _embed_font(add, bold: bool) -> int:
+    """Add a TrueType font (the whole file, compressed) with Windows-1252 widths; returns its object number."""
+    raw = fonts.data(700 if bold else 400)
+    m = _metrics(bold)
+    packed = zlib.compress(raw, 9)
+    file_obj = add(b"<< /Length %d /Length1 %d /Filter /FlateDecode >>\nstream\n%s\nendstream" % (
+        len(packed), len(raw), packed))
+    name = m.postscript_name.encode("ascii", "replace")
+    desc = add(b"<< /Type /FontDescriptor /FontName /%s /Flags 32 /FontBBox [%d %d %d %d] /ItalicAngle 0 "
+               b"/Ascent %d /Descent %d /CapHeight %d /StemV %d /FontFile2 %d 0 R >>" % (
+                   name, *(m.scaled(v) for v in m.bbox), m.scaled(m.ascent), m.scaled(m.descent),
+                   m.scaled(m.cap_height), 140 if bold else 80, file_obj))
+    chars = bytes(range(32, 256)).decode("cp1252", "replace")   # 5 unused codes decode to U+FFFD: width 0
+    widths = b" ".join(b"%d" % round(m.width(ch)) if ch != "\ufffd" else b"0" for ch in chars)
+    return add(b"<< /Type /Font /Subtype /TrueType /BaseFont /%s /FirstChar 32 /LastChar 255 /Widths [%s] "
+               b"/Encoding /WinAnsiEncoding /FontDescriptor %d 0 R >>" % (name, widths, desc))
+
+
 def labels_to_pdf(labels: list[Label], rotate: int = 0) -> bytes:
     """Write one page per label. Returns PDF bytes.
 
@@ -249,8 +258,10 @@ def labels_to_pdf(labels: list[Label], rotate: int = 0) -> bytes:
 
     catalog = add(b"")
     pages = add(b"")
-    f1 = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
-    f2 = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+    used = {bold for lab in labels for (_, _, _, bold, _) in lab.texts}
+    f1 = _embed_font(add, False) if False in used else None
+    f2 = _embed_font(add, True) if True in used else None
+    font_refs = b" ".join(b"/%s %d 0 R" % (n, ref) for n, ref in ((b"F1", f1), (b"F2", f2)) if ref)
     kids = []
     for lab in labels:
         W, H = lab.width_mm * PT_PER_MM, lab.height_mm * PT_PER_MM
@@ -261,8 +272,8 @@ def labels_to_pdf(labels: list[Label], rotate: int = 0) -> bytes:
         pw, ph = (H, W) if rotate in (90, 270) else (W, H)
         content = add(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
         page = add(b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %.3f %.3f] "
-                   b"/Resources << /Font << /F1 %d 0 R /F2 %d 0 R >> >> /Contents %d 0 R >>" % (
-                       pages, pw, ph, f1, f2, content))
+                   b"/Resources << /Font << %s >> >> /Contents %d 0 R >>" % (
+                       pages, pw, ph, font_refs, content))
         kids.append(page)
     objs[catalog - 1] = b"<< /Type /Catalog /Pages %d 0 R /ViewerPreferences << /PrintScaling /None >> >>" % pages
     objs[pages - 1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (

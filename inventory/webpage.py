@@ -15,10 +15,14 @@ PAGE = r"""<!DOCTYPE html>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#1f2a3d">
 <meta name="apple-mobile-web-app-title" content="Inventory">
+<link rel="preload" href="/fonts/Lexend-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <style>
+@font-face{font-family:Lexend;font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/Lexend-Regular.ttf) format("truetype")}
+@font-face{font-family:Lexend;font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/Lexend-SemiBold.ttf) format("truetype")}
+@font-face{font-family:Lexend;font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/Lexend-Bold.ttf) format("truetype")}
 :root{--bg:#f4f5f7;--panel:#fff;--line:#d9dce1;--text:#1d2129;--muted:#667085;--accent:#2457c5;--accent-soft:#e8effc;
 --out:#1a55b0;--over:#c0262d;--ok:#1d7a33;--sel:#cfdcf7;--drop:#cfe3ff;--radius:6px;
-font-family:"Century Gothic",CenturyGothic,"URW Gothic","URW Gothic L","TeX Gyre Adventor","Avant Garde",Futura,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:var(--text)}
+font-family:Lexend,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:var(--text)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);height:100vh;display:flex;flex-direction:column;overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -99,7 +103,7 @@ legend{font-weight:600;padding:0 4px}
 .grid2{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:7px 10px;align-items:center}
 .toast{position:fixed;bottom:60px;left:50%;transform:translateX(-50%);background:#1f2a3d;color:#fff;padding:9px 16px;border-radius:8px;
 box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:200;max-width:90vw}
-pre.report{max-height:420px;overflow:auto;background:#f6f7f9;padding:10px;border-radius:var(--radius);font-size:12px;margin:0}
+pre.report{font-family:inherit;max-height:420px;overflow:auto;background:#f6f7f9;padding:10px;border-radius:var(--radius);font-size:12px;margin:0}
 #login{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;z-index:300}
 #login form{background:#fff;padding:24px;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.15);display:flex;flex-direction:column;gap:10px;width:320px}
 /* camera scanning */
@@ -110,7 +114,7 @@ pre.report{max-height:420px;overflow:auto;background:#f6f7f9;padding:10px;border
 @keyframes hit{0%{box-shadow:0 0 0 6px #1d7a33}100%{box-shadow:0 0 0 3px transparent}}
 @keyframes miss{0%{box-shadow:0 0 0 6px #c0262d}100%{box-shadow:0 0 0 3px transparent}}
 .scanresult{font-size:16px;font-weight:600;min-height:24px}.scanresult.ok{color:var(--ok)}.scanresult.err{color:var(--over)}
-.scanlog{max-height:120px;overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace}.scanlog .ok{color:var(--ok)}.scanlog .err{color:var(--over)}
+.scanlog{max-height:120px;overflow:auto}.scanlog .ok{color:var(--ok)}.scanlog .err{color:var(--over)}
 a.button{display:inline-block;text-decoration:none;border:1px solid var(--accent);border-radius:var(--radius);padding:7px 12px;background:var(--accent);color:#fff}
 @media (max-width:900px){.folders{width:170px}.station{grid-template-columns:1fr}.form{grid-template-columns:1fr}}
 /* phones */
@@ -660,7 +664,7 @@ async function labelDialog(kind, ids) {
     let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.width * k} ${L.height * k}" width="${Math.min(L.width * 9, 860)}">`;
     svg += `<rect x="0" y="${top * k}" width="${L.width * k}" height="${draw.ph * k}" fill="none" stroke="#9cf" stroke-dasharray="4 6" stroke-width="1"/>`;
     for (const [x, y, w, h] of L.rects) svg += `<rect x="${x * k}" y="${y * k}" width="${w * k}" height="${h * k}" fill="#000"/>`;
-    for (const [x, b, size, bold, t] of L.texts) svg += `<text x="${x * k}" y="${b * k}" font-family="Helvetica, Arial, sans-serif" font-weight="${bold ? 700 : 400}" font-size="${size * 25.4 / 72 * k}" fill="#000">${esc(t)}</text>`;
+    for (const [x, b, size, bold, t] of L.texts) svg += `<text x="${x * k}" y="${b * k}" font-family="Lexend, Helvetica, Arial, sans-serif" font-weight="${bold ? 700 : 400}" font-size="${size * 25.4 / 72 * k}" fill="#000">${esc(t)}</text>`;
     prev.innerHTML = svg + "</svg>"; info.textContent = `Label ${idx + 1} of ${labels.length} — ${L.width.toFixed(1)} mm long × ${L.height} mm tape`; };
   let timer;
   const refresh = () => { clearTimeout(timer); timer = setTimeout(async () => { try { const r = await api("/api/labels/preview", {method: "POST", json: {kind, ids, settings: settings()}});

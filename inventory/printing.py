@@ -20,6 +20,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 
+from . import fonts
 from . import labels as lab
 
 IS_WIN = sys.platform.startswith("win")
@@ -353,6 +354,11 @@ def _win_devmode(name: str, paper_id: int | None, tape_mm: float, length_mm: flo
         _ClosePrinter(h)
 
 
+def labels_font_face() -> str:
+    """The typeface Windows printing draws label text in: the bundled Lexend, as in the PDF."""
+    return fonts.FAMILY if fonts.register() else "Arial"
+
+
 def _win_draw(hdc, L: lab.Label, flip: bool, tape_mm: float):
     dpx, dpy = _GetDeviceCaps(hdc, LOGPIXELSX), _GetDeviceCaps(hdc, LOGPIXELSY)
     offx, offy = _GetDeviceCaps(hdc, PHYSICALOFFSETX), _GetDeviceCaps(hdc, PHYSICALOFFSETY)
@@ -378,10 +384,11 @@ def _win_draw(hdc, L: lab.Label, flip: bool, tape_mm: float):
     _SetBkMode(hdc, TRANSPARENT)
     _SetTextAlign(hdc, TA_BASELINE)
     _SetTextColor(hdc, 0)
+    face = labels_font_face()
     for (x, base, size, bold, txt) in L.texts:
         height = -int(round(size / 72.0 * dpy))
         angle = 1800 if flip else 0
-        font = _CreateFont(height, 0, angle, angle, 700 if bold else 400, 0, 0, 0, 1, 0, 0, 4, 0, "Arial")
+        font = _CreateFont(height, 0, angle, angle, 700 if bold else 400, 0, 0, 0, 1, 0, 0, 4, 0, face)
         old = _SelectObject(hdc, font)
         if flip:
             x, base = W - x, H - base

@@ -66,8 +66,9 @@ jobs:
           # gives this build its build number and writes installer\version_info.txt
           python stamp_build.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons\AudioInventory.ico --version-file installer\version_info.txt --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall --hidden-import inventory.updater --hidden-import inventory.autostart AudioInventory.py
+          python -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons\AudioInventory.ico --version-file installer\version_info.txt --add-data "inventory\fonts;inventory\fonts" --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall --hidden-import inventory.updater --hidden-import inventory.autostart AudioInventory.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path dist\AudioInventory\_internal\inventory\fonts\Lexend-Regular.ttf)) { throw "The Lexend font files are not in the build" }
       - name: Build installer
         shell: pwsh
         run: |
@@ -105,7 +106,8 @@ jobs:
         run: |
           python3 -m pip install --upgrade pyinstaller
           python3 stamp_build.py
-          python3 -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons/AudioInventory.icns --osx-bundle-identifier com.kylejensensounddesign.audioinventory --target-arch universal2 --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall --hidden-import inventory.updater --hidden-import inventory.autostart AudioInventory.py
+          python3 -m PyInstaller --noconfirm --clean --windowed --name AudioInventory --icon icons/AudioInventory.icns --osx-bundle-identifier com.kylejensensounddesign.audioinventory --target-arch universal2 --add-data inventory/fonts:inventory/fonts --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns --hidden-import inventory.selfcert --hidden-import inventory.winfirewall --hidden-import inventory.updater --hidden-import inventory.autostart AudioInventory.py
+          test -f dist/AudioInventory.app/Contents/Frameworks/inventory/fonts/Lexend-Regular.ttf
       - name: Set the app's name, version and copyright, and sign it
         run: |
           VERSION=$(python3 -c "import inventory; print(inventory.__version__)")

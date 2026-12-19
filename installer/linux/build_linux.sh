@@ -10,9 +10,11 @@ python3 -m venv /tmp/ai-venv
 PY=/tmp/ai-venv/bin/python
 $PY stamp_build.py
 $PY -m PyInstaller --noconfirm --clean --windowed --name AudioInventory \
+  --add-data inventory/fonts:inventory/fonts \
   --hidden-import inventory.webserver --hidden-import inventory.webpage --hidden-import inventory.mdns \
   --hidden-import inventory.selfcert --hidden-import inventory.winfirewall --hidden-import inventory.updater \
   --hidden-import inventory.autostart AudioInventory.py
+test -f dist/AudioInventory/_internal/inventory/fonts/Lexend-Regular.ttf
 
 # Use the computer's own X11 and font libraries, not copies from the build system: a newer Linux
 # (Arch, Debian 13...) has font settings that an older bundled fontconfig can't read, and then Tk
@@ -33,7 +35,9 @@ install -m 644 installer/linux/audioinventory.desktop "$ROOT/usr/share/applicati
 for s in 16 32 64 256; do
   install -D -m 644 "icons/icon-$s.png" "$ROOT/usr/share/icons/hicolor/${s}x${s}/apps/audioinventory.png"
 done
-install -m 644 LICENSE "$ROOT/usr/share/doc/audioinventory/copyright"
+{ cat LICENSE; printf '\n\nThe Lexend typeface (/opt/audioinventory/_internal/inventory/fonts):\n\n'
+  cat inventory/fonts/OFL.txt; } > "$ROOT/usr/share/doc/audioinventory/copyright"
+chmod 644 "$ROOT/usr/share/doc/audioinventory/copyright"
 
 cat > "$ROOT/DEBIAN/control" <<CONTROL
 Package: audioinventory

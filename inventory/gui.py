@@ -14,6 +14,7 @@ from tkinter import font as tkfont
 from . import db as dbm
 from . import labels as lab
 from . import printing
+from . import fonts
 from . import updater
 from . import autostart
 from .config import app_data_dir, load_config, save_config
@@ -25,25 +26,25 @@ IS_MAC = sys.platform == "darwin"
 IS_WIN = sys.platform.startswith("win")
 MOD = "Command" if IS_MAC else "Control"
 MOD_LABEL = "Cmd" if IS_MAC else "Ctrl"
-PREVIEW_FONT = "Arial" if IS_WIN else "Helvetica"   # metric-compatible with the PDF's Helvetica
-
-# The app's text font: Century Gothic, or the closest one installed (Century Gothic comes with
-# Windows and Microsoft Office; Macs without Office have Futura, a similar geometric typeface)
-UI_FONT_CHOICES = ("Century Gothic", "CenturyGothic", "URW Gothic", "URW Gothic L", "TeX Gyre Adventor",
-                   "Avant Garde", "Futura")
+# The app's text font: Lexend, which ships with the app (fonts.register() makes it available to
+# this process). The other names are only used if that fails.
+UI_FONT_CHOICES = ("Lexend", "Century Gothic", "CenturyGothic", "URW Gothic", "TeX Gyre Adventor", "Futura")
+PREVIEW_FONT = "Lexend"   # label previews use the font the labels print in
 UI_FONT = "TkDefaultFont"
 UI_NAMED_FONTS = ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", "TkCaptionFont",
                   "TkSmallCaptionFont", "TkIconFont", "TkTooltipFont")
 
 
 def apply_ui_font(root: tk.Misc) -> str:
-    """Switch every standard Tk font to Century Gothic (or the nearest installed); returns the family."""
-    global UI_FONT
+    """Switch every standard Tk font to Lexend (or the nearest installed); returns the family."""
+    global UI_FONT, PREVIEW_FONT
     try:
         installed = {f.lower(): f for f in tkfont.families(root)}
     except tk.TclError:                       # the system's font engine failed: keep Tk's own default
         return UI_FONT
     family = next((installed[c.lower()] for c in UI_FONT_CHOICES if c.lower() in installed), None)
+    if family and family.lower() != "lexend":
+        PREVIEW_FONT = "Arial" if IS_WIN else "Helvetica"
     if family:
         for name in UI_NAMED_FONTS:
             try:
@@ -1001,7 +1002,7 @@ class LabelDialog(Dialog):
         finally:
             self.config(cursor="")
         d = Dialog(self, "Printer driver details")
-        t = tk.Text(d, width=100, height=24, wrap="none", font=("Courier", 10))
+        t = tk.Text(d, width=100, height=24, wrap="none", font=(UI_FONT, 10))
         t.insert("1.0", text)
         t.configure(state="disabled")
         t.pack(fill="both", expand=True, padx=10, pady=10)
@@ -1845,6 +1846,7 @@ class ListsDialog(Dialog):
 
 class App(tk.Tk):
     def __init__(self, db_path: str | None = None, minimized: bool = False):
+        fonts.register()                                # before Tk starts, so it sees the bundled Lexend
         super().__init__(className="AudioInventory")   # Linux desktops match this to the menu entry
         self.title(APP_NAME)
         self._set_icon()

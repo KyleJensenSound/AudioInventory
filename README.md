@@ -347,3 +347,8 @@ python -m unittest discover tests
 Audio Inventory is open source under the [MIT License](LICENSE): you may use, copy, change and
 share it freely, as long as the copyright and license notice stay with it.
 Copyright (c) 2026 Kyle Jensen Sound Design.
+
+All text in the app, the web page and printed labels uses the
+[Lexend](https://fontsource.org/fonts/lexend) typeface, which ships inside the app, so nothing
+has to be installed. Lexend is copyright 2019 The Lexend Project Authors and is used under the
+[SIL Open Font License 1.1](inventory/fonts/OFL.txt).

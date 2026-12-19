@@ -15,6 +15,10 @@ on:
         description: "Publish the installers as a release (untick to only test the build)"
         type: boolean
         default: true
+      move_tag:
+        description: "If this version's release already exists, move its tag to the commit being built"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -318,6 +322,10 @@ jobs:
           Your inventory database is kept when you install a newer version.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "${{ inputs.move_tag }}" = "true" ]; then
+              git push --force origin "$GITHUB_SHA:refs/tags/$TAG"
+              echo "Moved $TAG to $GITHUB_SHA"
+            fi
             gh release upload "$TAG" installers/* --clobber
             # keep any text written above "## Downloads" and replace the download table below it
             gh release view "$TAG" --json body --jq .body | tr -d '\r' |

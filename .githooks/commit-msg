@@ -1,0 +1,25 @@
+#!/bin/sh
+# Rejects a commit whose message, author, or staged changes mention the blocked name.
+# Turned on per clone with:  git config core.hooksPath .githooks
+PATTERN='cl[a]ude'
+fail=0
+
+if grep -v '^#' "$1" | grep -n -i -E "$PATTERN"; then
+  echo "commit-msg: the commit message mentions the blocked name." >&2
+  fail=1
+fi
+
+if printf '%s\n%s\n' "$(git var GIT_AUTHOR_IDENT)" "$(git var GIT_COMMITTER_IDENT)" | grep -i -E "$PATTERN" >/dev/null; then
+  echo "commit-msg: the commit author or committer mentions the blocked name." >&2
+  fail=1
+fi
+
+added=$(git diff --cached -U0 --no-color --diff-filter=ACMR | grep '^+' | grep -v '^+++' | grep -i -E "$PATTERN")
+if [ -n "$added" ]; then
+  echo "$added" >&2
+  echo "commit-msg: the staged changes above mention the blocked name." >&2
+  fail=1
+fi
+
+[ "$fail" = 0 ] || echo "Commit rejected." >&2
+exit $fail

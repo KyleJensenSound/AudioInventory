@@ -331,6 +331,10 @@ jobs:
             gh release view "$TAG" --json body --jq .body | tr -d '\r' |
               awk '/^## Downloads/{exit} {l[NR]=$0; if ($0 ~ /[^[:space:]]/) n=NR} END{for(i=1;i<=n;i++) print l[i]}' > intro.md
             { cat intro.md; [ -s intro.md ] && echo; cat notes.md; } > full-notes.md
+            if grep -n -i -E 'cl[a]ude' full-notes.md; then
+              echo "::error::The release notes mention a blocked name. Edit the release text, then run this again."
+              exit 1
+            fi
             gh release edit "$TAG" --notes-file full-notes.md
           else
             gh release create "$TAG" installers/* --title "Audio Inventory $VERSION" --notes-file notes.md --target "$GITHUB_SHA"

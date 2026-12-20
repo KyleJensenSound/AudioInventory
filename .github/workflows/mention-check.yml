@@ -27,10 +27,18 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      # A plain clone rather than actions/checkout, which can't fetch
+      # repositories that use SHA-256 object IDs.
+      - name: Get the code
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          git clone -q --no-checkout "https://x-access-token:${TOKEN}@github.com/${REPO}.git" .
+          [ -n "$PR" ] && git fetch -q origin "refs/pull/$PR/head"
+          git checkout -q "$HEAD_SHA"
 
       - name: Check files, commits and pull request text
         env:
